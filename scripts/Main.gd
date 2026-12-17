@@ -1,17 +1,17 @@
 extends Node3D
 
 # ==============================================================================
-# 《真·末日军团 Real War: Not Fake》— Godot 4 + Blender 完整商业级玩法版
-# 新增核心丰富玩法：
-#   - 4 大生态关卡循环（晴空跨海大桥 / 赤沙峡谷公路 / 废土都市大街 / 极地冰封海港）
-#   - 12 套 Blender 精雕卡通 .glb + 粗黑描边（含重装支援坦克、旋转大锯片、防爆盾兵、独眼 Boss）
-#   - 10 套多层真实 DSP 音效 + 多通道 AudioStreamPlayer 池（射门上升音调、防疲劳随机枪声）
-#   - 移动数学门 + 金色神秘盲盒门(?) + 爆炸油桶 + 主动必杀「✈️ 呼叫空袭轰炸 (E)」
+# 《Real War: Not Fake》v3 商业级改版 — Godot 4 + Blender 3D
+# 核心升级：
+#   1. 1:1 复刻高转化商业休闲卡通 UI（3px 黑描边 + 立体阴影 + 5格进度点升级卡 + 顶部双货币 + 每日奖励 + 排位模式）
+#   2. 永久装备商店（SHOP）：穿甲弹 / 凯夫拉甲 / 激光暴击瞄具 / 永久支援坦克
+#   3. 14 套 Blender .glb 模型：新增橙色自爆怪(Bomber) + 绿色毒液远程怪(Spitter) + 可躲避敌方酸液弹
+#   4. 紧绷商业难度曲线：高血量轮胎/护盾/自爆/毒液混编，强驱动升级、加兵、空袭与复活广告点
 # ==============================================================================
 
 const ROAD_WIDTH := 11.2
 const LANE_LIMIT := 4.4
-const SAVE_PATH := "user://realwar_godot_save_v2.json"
+const SAVE_PATH := "user://realwar_godot_save_v3.json"
 
 const BIOMES := [
 	{
@@ -56,6 +56,13 @@ const BIOMES := [
 	},
 ]
 
+const SHOP_ITEMS := [
+	{"key": "gear_ap", "icon": "🔥", "name": "穿甲弹头", "desc": "永久基础伤害 +35%", "coins": 350, "gems": 2, "col": Color(0.86, 0.28, 0.24)},
+	{"key": "gear_vest", "icon": "🛡️", "name": "凯夫拉防弹衣", "desc": "锯片 / 自爆 / 毒液减员减半", "coins": 450, "gems": 2, "col": Color(0.20, 0.58, 0.86)},
+	{"key": "gear_crit", "icon": "🎯", "name": "激光暴击瞄具", "desc": "30% 概率触发 2.2x 暴击", "coins": 600, "gems": 3, "col": Color(0.62, 0.26, 0.86)},
+	{"key": "gear_tank", "icon": "🚜", "name": "重装支援坦克", "desc": "每局开局自带装甲坦克轰炸", "coins": 1200, "gems": 5, "col": Color(0.86, 0.62, 0.12)},
+]
+
 @onready var world_root: Node3D = $WorldRoot
 @onready var squad_root: Node3D = $SquadRoot
 @onready var bullets_root: Node3D = $BulletsRoot
@@ -72,11 +79,13 @@ var ocean_shader: Shader = preload("res://shaders/ocean_water.gdshader")
 var outline_mat: ShaderMaterial
 var flash_white_mat: StandardMaterial3D
 
-# 12 套 Blender 精雕模型
+# 14 套 Blender 精雕卡通 .glb 模型
 var scn_soldier_blue: PackedScene
 var scn_soldier_gold: PackedScene
 var scn_enemy_red: PackedScene
 var scn_enemy_heavy: PackedScene
+var scn_enemy_bomber: PackedScene
+var scn_enemy_spitter: PackedScene
 var scn_tire_stack: PackedScene
 var scn_gold_coin: PackedScene
 var scn_gatling: PackedScene
@@ -94,18 +103,27 @@ var sfx_muted := false
 var last_shot_sfx_ms := 0
 
 var save_data := {
-	"coins": 200,
+	"coins": 308,
+	"gems": 1,
 	"stage": 1,
-	"rate_lv": 0,
-	"dmg_lv": 0,
-	"rev_lv": 0,
+	"rate_lv": 1,
+	"dmg_lv": 1,
+	"rev_lv": 1,
+	"gear_ap": 0,
+	"gear_vest": 0,
+	"gear_crit": 0,
+	"gear_tank": 0,
+	"daily_claimed": 0,
 }
 
 var state := "home"
 var time_acc := 0.0
 var shake := 0.0
-var stage_length := 240.0
+var stage_length := 245.0
 var cur_biome: Dictionary = BIOMES[0]
+var ranked_mode := false
+var extra_run_soldiers := 0
+var daily_cd_sec := 0.0
 
 var squad_x := 0.0
 var target_x := 0.0
@@ -119,7 +137,7 @@ var is_golden := false
 var has_tank := false
 var tank_node: Node3D = null
 var tank_fire_cd := 0.0
-var airstrike_charge := 40.0 # 满 100 可按 E 呼叫空袭
+var airstrike_charge := 35.0
 
 var fire_rate_mult := 1.0
 var dmg_mult := 1.0
@@ -128,7 +146,6 @@ var run_coins := 0
 var run_kills := 0
 var combo_count := 0
 var combo_timer := 0.0
-var starter_boost := false
 var last_won := false
 var last_reward := 0
 
@@ -137,6 +154,7 @@ var gates: Array = []
 var obstacles: Array = []
 var saws: Array = []
 var enemies: Array = []
+var enemy_bullets: Array = []
 var coins_3d: Array = []
 var bullets: Array = []
 var particles: Array = []
@@ -150,23 +168,35 @@ var ui_home: Control
 var ui_inrun: Control
 var ui_result: Control
 var ui_ad: Control
+var ui_shop: Control
+var ui_settings: Control
+
 var lbl_coins: Label
-var lbl_stage: Label
+var lbl_gems: Label
+var lbl_level_banner: Label
+var prog_wrap: Control
 var prog_bar: ProgressBar
+
 var lbl_weapon: Label
 var lbl_squad: Label
 var lbl_combo: Label
 var btn_airstrike: Button
-var btn_mute: Button
 var boss_bar_panel: PanelContainer
 var boss_hp_bar: ProgressBar
 var boss_hp_lbl: Label
 var toast_lbl: Label
 var toast_timer := 0.0
 
-var btn_upg_rate: Button
-var btn_upg_dmg: Button
-var btn_upg_rev: Button
+# Home 商业控件引用
+var upg_cards: Dictionary = {}
+var btn_add_soldier_act: Button
+var lbl_add_soldier_info: Label
+var btn_ranked: Button
+var lbl_ranked_tag: Label
+var lbl_daily_timer: Label
+var btn_daily_claim: Button
+var shop_buttons: Dictionary = {}
+var btn_settings_mute: Button
 
 var ad_timer := 0.0
 var ad_active := false
@@ -188,11 +218,13 @@ var btn_res_next: Button
 var mesh_dart: PrismMesh
 var mesh_plasma: CapsuleMesh
 var mesh_shell: SphereMesh
+var mesh_acid: SphereMesh
 var mesh_spark: BoxMesh
 var mat_dart: StandardMaterial3D
 var mat_plasma: StandardMaterial3D
 var mat_gold_bolt: StandardMaterial3D
 var mat_tank_shell: StandardMaterial3D
+var mat_acid_orb: StandardMaterial3D
 
 
 func _ready() -> void:
@@ -206,6 +238,8 @@ func _ready() -> void:
 
 
 func load_save() -> void:
+	if capture_dir != "":
+		return
 	if FileAccess.file_exists(SAVE_PATH):
 		var f = FileAccess.open(SAVE_PATH, FileAccess.READ)
 		if f:
@@ -217,6 +251,8 @@ func load_save() -> void:
 
 
 func persist_save() -> void:
+	if capture_dir != "":
+		return
 	var f = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(save_data))
@@ -262,6 +298,9 @@ func init_shared_materials() -> void:
 	mesh_shell = SphereMesh.new()
 	mesh_shell.radius = 0.34
 	mesh_shell.height = 0.68
+	mesh_acid = SphereMesh.new()
+	mesh_acid.radius = 0.30
+	mesh_acid.height = 0.60
 	mesh_spark = BoxMesh.new()
 	mesh_spark.size = Vector3(0.24, 0.24, 0.24)
 
@@ -269,6 +308,7 @@ func init_shared_materials() -> void:
 	mat_plasma = _unshaded_emissive(Color(0.86, 0.45, 1.0), Color(0.75, 0.25, 1.0), 2.5)
 	mat_gold_bolt = _unshaded_emissive(Color(1.0, 0.92, 0.45), Color(1.0, 0.80, 0.18), 2.5)
 	mat_tank_shell = _unshaded_emissive(Color(1.0, 0.42, 0.12), Color(1.0, 0.35, 0.08), 3.0)
+	mat_acid_orb = _unshaded_emissive(Color(0.32, 1.0, 0.22), Color(0.22, 0.96, 0.16), 2.8)
 
 
 func _unshaded_emissive(albedo: Color, emit: Color, energy: float) -> StandardMaterial3D:
@@ -286,6 +326,8 @@ func load_blender_models() -> void:
 	scn_soldier_gold = load("res://assets/models/soldier_gold.glb")
 	scn_enemy_red = load("res://assets/models/enemy_red.glb")
 	scn_enemy_heavy = load("res://assets/models/enemy_heavy.glb")
+	scn_enemy_bomber = load("res://assets/models/enemy_bomber.glb")
+	scn_enemy_spitter = load("res://assets/models/enemy_spitter.glb")
 	scn_tire_stack = load("res://assets/models/tire_stack.glb")
 	scn_gold_coin = load("res://assets/models/gold_coin.glb")
 	scn_gatling = load("res://assets/models/weapon_gatling.glb")
@@ -320,17 +362,49 @@ func _apply_toon_recursive(node: Node, records: Array) -> void:
 		_apply_toon_recursive(child, records)
 
 
-func _style_box(bg: Color, border: Color, radius := 12, bw := 2) -> StyleBoxFlat:
+# ==============================================================================
+# 1:1 商业休闲卡通 UI 构建（粗黑描边 + 阴影 + 5格进度点升级卡 + 双货币 + 装备商店）
+# ==============================================================================
+func _cartoon_box(bg: Color, border := Color(0.05, 0.06, 0.08), radius := 12, bw := 3, shadow := 4, pad_x := 10, pad_y := 6) -> StyleBoxFlat:
 	var sb = StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(bw)
 	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = 12
-	sb.content_margin_right = 12
-	sb.content_margin_top = 7
-	sb.content_margin_bottom = 7
+	if shadow > 0:
+		sb.shadow_color = Color(0.0, 0.0, 0.0, 0.36)
+		sb.shadow_size = shadow
+		sb.shadow_offset = Vector2(0, shadow)
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
+	sb.content_margin_top = pad_y
+	sb.content_margin_bottom = pad_y
 	return sb
+
+
+func _outline_lbl(txt: String, size: int, col := Color(1, 1, 1), out_size := 5) -> Label:
+	var l = Label.new()
+	l.text = txt
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.07))
+	l.add_theme_constant_override("outline_size", out_size)
+	return l
+
+
+func _style_btn(btn: Button, bg: Color, radius := 10, bw := 3, shadow := 3) -> void:
+	btn.add_theme_stylebox_override("normal", _cartoon_box(bg, Color(0.05, 0.06, 0.08), radius, bw, shadow, 8, 5))
+	btn.add_theme_stylebox_override("hover", _cartoon_box(bg.lightened(0.12), Color(0.05, 0.06, 0.08), radius, bw, shadow, 8, 5))
+	btn.add_theme_stylebox_override("pressed", _cartoon_box(bg.darkened(0.12), Color(0.05, 0.06, 0.08), radius, bw, 1, 8, 5))
+	btn.add_theme_stylebox_override("disabled", _cartoon_box(Color(0.32, 0.35, 0.40, 0.9), Color(0.10, 0.12, 0.15), radius, bw, 2, 8, 5))
+	btn.add_theme_color_override("font_color", Color(1, 1, 1))
+	btn.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+	btn.add_theme_color_override("font_pressed_color", Color(0.95, 0.95, 0.95))
+	btn.add_theme_color_override("font_disabled_color", Color(0.72, 0.75, 0.78))
+	btn.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.07))
+	btn.add_theme_constant_override("outline_size", 5)
 
 
 func build_ui() -> void:
@@ -339,232 +413,462 @@ func build_ui() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(root)
 
-	# 顶部栏
-	var top_bar = HBoxContainer.new()
-	top_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top_bar.offset_left = 16
-	top_bar.offset_right = -16
-	top_bar.offset_top = 12
-	top_bar.offset_bottom = 62
-	top_bar.add_theme_constant_override("separation", 12)
-	root.add_child(top_bar)
+	# ── 1. 顶部居中：经典黑金红丝带 Level X 牌匾（常驻） ──
+	var level_holder = Control.new()
+	level_holder.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	level_holder.offset_left = -125
+	level_holder.offset_right = 125
+	level_holder.offset_top = 18
+	level_holder.offset_bottom = 72
+	level_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(level_holder)
 
-	var stage_pill = PanelContainer.new()
-	stage_pill.add_theme_stylebox_override("panel", _style_box(Color(0.08, 0.22, 0.45, 0.9), Color(0.45, 0.82, 1.0), 18))
-	lbl_stage = Label.new()
-	lbl_stage.add_theme_font_size_override("font_size", 17)
-	stage_pill.add_child(lbl_stage)
-	top_bar.add_child(stage_pill)
+	# 左右红丝带尾翼
+	for sx in [0, 214]:
+		var ear = Panel.new()
+		ear.position = Vector2(sx, 11)
+		ear.size = Vector2(36, 30)
+		ear.add_theme_stylebox_override("panel", _cartoon_box(Color(0.76, 0.16, 0.22), Color(0.05, 0.06, 0.08), 6, 3, 3, 0, 0))
+		level_holder.add_child(ear)
 
-	var prog_box = VBoxContainer.new()
-	prog_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	prog_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	prog_bar = ProgressBar.new()
-	prog_bar.custom_minimum_size = Vector2(0, 22)
-	prog_bar.add_theme_stylebox_override("background", _style_box(Color(0.06, 0.14, 0.28, 0.85), Color(0.95, 0.98, 1.0), 10, 2))
-	prog_bar.add_theme_stylebox_override("fill", _style_box(Color(0.14, 0.68, 1.0), Color(0.6, 0.95, 1.0), 8, 0))
-	prog_box.add_child(prog_bar)
-	top_bar.add_child(prog_box)
+	var level_plaque = PanelContainer.new()
+	level_plaque.position = Vector2(22, 0)
+	level_plaque.size = Vector2(206, 52)
+	var lp_sb = _cartoon_box(Color(0.11, 0.26, 0.17), Color(0.96, 0.78, 0.24), 8, 4, 4, 14, 4)
+	level_plaque.add_theme_stylebox_override("panel", lp_sb)
+	lbl_level_banner = _outline_lbl("Level 1", 28, Color(1, 1, 1), 6)
+	level_plaque.add_child(lbl_level_banner)
+	level_holder.add_child(level_plaque)
 
+	# ── 2. 顶部右上角：双货币条（金币绿胶囊 + 钻石红胶囊带绿+号） ──
+	var curr_col = VBoxContainer.new()
+	curr_col.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	curr_col.offset_left = -195
+	curr_col.offset_right = -18
+	curr_col.offset_top = 18
+	curr_col.offset_bottom = 126
+	curr_col.add_theme_constant_override("separation", 8)
+	root.add_child(curr_col)
+
+	# 金币胶囊
+	var coin_row = HBoxContainer.new()
+	coin_row.alignment = BoxContainer.ALIGNMENT_END
+	coin_row.add_theme_constant_override("separation", -14)
 	var coin_pill = PanelContainer.new()
-	coin_pill.add_theme_stylebox_override("panel", _style_box(Color(0.08, 0.16, 0.34, 0.92), Color(1.0, 0.82, 0.18), 20, 3))
-	lbl_coins = Label.new()
-	lbl_coins.add_theme_font_size_override("font_size", 21)
-	lbl_coins.add_theme_color_override("font_color", Color(1.0, 0.88, 0.28))
+	coin_pill.custom_minimum_size = Vector2(138, 42)
+	coin_pill.add_theme_stylebox_override("panel", _cartoon_box(Color(0.28, 0.56, 0.28), Color(0.05, 0.06, 0.08), 10, 3, 4, 14, 2))
+	lbl_coins = _outline_lbl("308", 24, Color(1, 1, 1), 6)
+	lbl_coins.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	coin_pill.add_child(lbl_coins)
-	top_bar.add_child(coin_pill)
+	var coin_icon = PanelContainer.new()
+	coin_icon.custom_minimum_size = Vector2(46, 46)
+	coin_icon.add_theme_stylebox_override("panel", _cartoon_box(Color(0.98, 0.80, 0.14), Color(0.05, 0.06, 0.08), 23, 3, 3, 0, 0))
+	coin_icon.add_child(_outline_lbl("🪙", 22, Color(1, 1, 1), 3))
+	coin_row.add_child(coin_pill)
+	coin_row.add_child(coin_icon)
+	curr_col.add_child(coin_row)
 
-	btn_mute = Button.new()
-	btn_mute.text = "🔊"
-	btn_mute.custom_minimum_size = Vector2(46, 46)
-	btn_mute.add_theme_font_size_override("font_size", 18)
-	btn_mute.add_theme_stylebox_override("normal", _style_box(Color(0.08, 0.16, 0.34, 0.88), Color(0.45, 0.82, 1.0), 23, 2))
-	btn_mute.pressed.connect(func():
-		sfx_muted = not sfx_muted
-		btn_mute.text = "🔇" if sfx_muted else "🔊"
-	)
-	top_bar.add_child(btn_mute)
+	# 钻石胶囊（带绿色 + 广告加钻按钮）
+	var gem_row = HBoxContainer.new()
+	gem_row.alignment = BoxContainer.ALIGNMENT_END
+	gem_row.add_theme_constant_override("separation", -12)
+	var btn_add_gem = Button.new()
+	btn_add_gem.text = "+"
+	btn_add_gem.custom_minimum_size = Vector2(36, 36)
+	btn_add_gem.add_theme_font_size_override("font_size", 22)
+	_style_btn(btn_add_gem, Color(0.24, 0.78, 0.30), 18, 3, 2)
+	btn_add_gem.pressed.connect(_on_ad_gems_pressed)
+	var gem_pill = PanelContainer.new()
+	gem_pill.custom_minimum_size = Vector2(118, 40)
+	gem_pill.add_theme_stylebox_override("panel", _cartoon_box(Color(0.68, 0.22, 0.24), Color(0.05, 0.06, 0.08), 10, 3, 4, 16, 2))
+	lbl_gems = _outline_lbl("1", 23, Color(1, 1, 1), 6)
+	lbl_gems.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gem_pill.add_child(lbl_gems)
+	var gem_icon = PanelContainer.new()
+	gem_icon.custom_minimum_size = Vector2(44, 44)
+	gem_icon.add_theme_stylebox_override("panel", _cartoon_box(Color(0.18, 0.74, 0.98), Color(0.05, 0.06, 0.08), 12, 3, 3, 0, 0))
+	gem_icon.add_child(_outline_lbl("💎", 20, Color(1, 1, 1), 3))
+	gem_row.add_child(btn_add_gem)
+	gem_row.add_child(gem_pill)
+	gem_row.add_child(gem_icon)
+	curr_col.add_child(gem_row)
 
-	# 局内状态栏 + 主动空袭按钮
+	# ── 3. 顶部左上角：设置齿轮 + SHOP 商店入口（大厅显示） ──
+	ui_home = Control.new()
+	ui_home.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui_home.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(ui_home)
+
+	var left_col = VBoxContainer.new()
+	left_col.offset_left = 20
+	left_col.offset_top = 18
+	left_col.add_theme_constant_override("separation", 14)
+	ui_home.add_child(left_col)
+
+	var btn_gear = Button.new()
+	btn_gear.text = "⚙"
+	btn_gear.custom_minimum_size = Vector2(58, 58)
+	btn_gear.add_theme_font_size_override("font_size", 30)
+	_style_btn(btn_gear, Color(0.92, 0.96, 1.0), 29, 3, 4)
+	btn_gear.add_theme_color_override("font_color", Color(0.14, 0.36, 0.62))
+	btn_gear.pressed.connect(func(): ui_settings.visible = true)
+	left_col.add_child(btn_gear)
+
+	var shop_box = VBoxContainer.new()
+	shop_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	shop_box.add_theme_constant_override("separation", 2)
+	var btn_shop = Button.new()
+	btn_shop.text = "🏪"
+	btn_shop.custom_minimum_size = Vector2(66, 56)
+	btn_shop.add_theme_font_size_override("font_size", 30)
+	_style_btn(btn_shop, Color(0.88, 0.24, 0.22), 14, 3, 4)
+	btn_shop.pressed.connect(open_shop_modal)
+	shop_box.add_child(btn_shop)
+	shop_box.add_child(_outline_lbl("SHOP", 16, Color(1, 1, 1), 5))
+	left_col.add_child(shop_box)
+
+	# ── 4. 大厅中上方：半透明操作引导胶囊 PRESS [←] [→] OR DRAG 🖱 ──
+	var hint_pill = PanelContainer.new()
+	hint_pill.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	hint_pill.offset_left = -205
+	hint_pill.offset_right = 205
+	hint_pill.offset_top = 80
+	hint_pill.offset_bottom = 128
+	hint_pill.add_theme_stylebox_override("panel", _cartoon_box(Color(0.06, 0.10, 0.16, 0.62), Color(1, 1, 1, 0.15), 16, 1, 0, 14, 6))
+	var h_row = HBoxContainer.new()
+	h_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	h_row.add_theme_constant_override("separation", 8)
+	h_row.add_child(_outline_lbl("PRESS", 18, Color(1, 1, 1), 4))
+	for ktxt in ["←", "→"]:
+		var keycap = PanelContainer.new()
+		keycap.custom_minimum_size = Vector2(34, 32)
+		keycap.add_theme_stylebox_override("panel", _cartoon_box(Color(1, 1, 1), Color(0.08, 0.10, 0.14), 7, 2, 2, 4, 0))
+		var kl = Label.new()
+		kl.text = ktxt
+		kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		kl.add_theme_font_size_override("font_size", 18)
+		kl.add_theme_color_override("font_color", Color(0.08, 0.10, 0.14))
+		keycap.add_child(kl)
+		h_row.add_child(keycap)
+	h_row.add_child(_outline_lbl("OR DRAG  🖱", 18, Color(1, 1, 1), 4))
+	hint_pill.add_child(h_row)
+	ui_home.add_child(hint_pill)
+
+	# ── 5. 右侧功能列：ADD SOLDIER (1 RUN ONLY) + RANKED 排位徽章 ──
+	var right_col = VBoxContainer.new()
+	right_col.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	right_col.offset_left = -126
+	right_col.offset_right = -18
+	right_col.offset_top = -95
+	right_col.offset_bottom = 165
+	right_col.add_theme_constant_override("separation", 14)
+	ui_home.add_child(right_col)
+
+	var add_card = PanelContainer.new()
+	add_card.custom_minimum_size = Vector2(106, 126)
+	add_card.add_theme_stylebox_override("panel", _cartoon_box(Color(0.92, 0.96, 1.0), Color(0.05, 0.06, 0.08), 10, 3, 4, 6, 6))
+	var av_box = VBoxContainer.new()
+	av_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	av_box.add_theme_constant_override("separation", 3)
+	av_box.add_child(_outline_lbl("🪖", 34, Color(1, 1, 1), 3))
+	lbl_add_soldier_info = _outline_lbl("ADD SOLDIER", 11, Color(0.96, 0.98, 1.0), 4)
+	btn_add_soldier_act = Button.new()
+	btn_add_soldier_act.custom_minimum_size = Vector2(88, 34)
+	btn_add_soldier_act.add_theme_font_size_override("font_size", 14)
+	_style_btn(btn_add_soldier_act, Color(0.14, 0.64, 0.96), 8, 2, 2)
+	btn_add_soldier_act.pressed.connect(_on_add_soldier_pressed)
+	av_box.add_child(lbl_add_soldier_info)
+	av_box.add_child(btn_add_soldier_act)
+	add_card.add_child(av_box)
+	var add_wrap = VBoxContainer.new()
+	add_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	add_wrap.add_theme_constant_override("separation", 2)
+	add_wrap.add_child(add_card)
+	add_wrap.add_child(_outline_lbl("1 RUN ONLY", 11, Color(1, 1, 1), 4))
+	right_col.add_child(add_wrap)
+
+	var rank_wrap = VBoxContainer.new()
+	rank_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	rank_wrap.add_theme_constant_override("separation", 2)
+	btn_ranked = Button.new()
+	btn_ranked.text = "★"
+	btn_ranked.custom_minimum_size = Vector2(68, 68)
+	btn_ranked.add_theme_font_size_override("font_size", 34)
+	_style_btn(btn_ranked, Color(0.96, 0.76, 0.14), 34, 3, 4)
+	btn_ranked.pressed.connect(_on_ranked_toggled)
+	lbl_ranked_tag = _outline_lbl("RANKED", 14, Color(1, 1, 1), 5)
+	rank_wrap.add_child(btn_ranked)
+	rank_wrap.add_child(lbl_ranked_tag)
+	right_col.add_child(rank_wrap)
+
+	# ── 6. 底部左侧：Watch AD +600 🪙 激励广告金币按钮 ──
+	var btn_watch_ad = Button.new()
+	btn_watch_ad.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	btn_watch_ad.offset_left = 155
+	btn_watch_ad.offset_right = 295
+	btn_watch_ad.offset_top = -104
+	btn_watch_ad.offset_bottom = -20
+	btn_watch_ad.text = "🎬 Watch AD\n+600 🪙"
+	btn_watch_ad.add_theme_font_size_override("font_size", 16)
+	_style_btn(btn_watch_ad, Color(0.94, 0.68, 0.14), 16, 3, 4)
+	btn_watch_ad.pressed.connect(_on_ad_coins_pressed)
+	ui_home.add_child(btn_watch_ad)
+
+	# ── 7. 底部居中：3 张 1:1 垂直升级卡（FIRE RATE / DAMAGE / REVENUE，带 5 格进度点与右上角等级徽章） ──
+	var cards_row = HBoxContainer.new()
+	cards_row.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	cards_row.offset_left = -225
+	cards_row.offset_right = 225
+	cards_row.offset_top = -182
+	cards_row.offset_bottom = -14
+	cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	cards_row.add_theme_constant_override("separation", 18)
+	ui_home.add_child(cards_row)
+
+	cards_row.add_child(_build_upgrade_card("rate_lv", "FIRE RATE", "⚡⚡⚡", Color(0.20, 0.42, 0.28), Color(0.46, 0.66, 0.46), Color(0.32, 0.88, 0.36), Color(0.38, 0.62, 0.38)))
+	cards_row.add_child(_build_upgrade_card("dmg_lv", "DAMAGE", "🔫", Color(0.68, 0.20, 0.24), Color(0.32, 0.50, 0.68), Color(0.18, 0.72, 1.0), Color(0.14, 0.62, 0.94)))
+	cards_row.add_child(_build_upgrade_card("rev_lv", "REVENUE", "🪙", Color(0.78, 0.56, 0.12), Color(0.92, 0.72, 0.18), Color(1.0, 0.90, 0.20), Color(0.94, 0.80, 0.16)))
+
+	# ── 8. 底部右侧：DAILY REWARD 每日奖励卡片 ──
+	var daily_card = PanelContainer.new()
+	daily_card.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	daily_card.offset_left = -305
+	daily_card.offset_right = -24
+	daily_card.offset_top = -104
+	daily_card.offset_bottom = -20
+	daily_card.add_theme_stylebox_override("panel", _cartoon_box(Color(0.62, 0.16, 0.24), Color(0.05, 0.06, 0.08), 10, 3, 4, 10, 6))
+	var d_hbox = HBoxContainer.new()
+	d_hbox.add_theme_constant_override("separation", 10)
+	var d_left = VBoxContainer.new()
+	d_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	d_left.alignment = BoxContainer.ALIGNMENT_CENTER
+	d_left.add_theme_constant_override("separation", 2)
+	d_left.add_child(_outline_lbl("DAILY REWARD", 13, Color(1, 0.94, 0.80), 4))
+	lbl_daily_timer = _outline_lbl("READY!", 20, Color(1, 1, 1), 5)
+	btn_daily_claim = Button.new()
+	btn_daily_claim.text = "CLAIM"
+	btn_daily_claim.custom_minimum_size = Vector2(96, 26)
+	btn_daily_claim.add_theme_font_size_override("font_size", 13)
+	_style_btn(btn_daily_claim, Color(0.28, 0.72, 0.98), 7, 2, 2)
+	btn_daily_claim.pressed.connect(_on_daily_claim_pressed)
+	d_left.add_child(lbl_daily_timer)
+	d_left.add_child(btn_daily_claim)
+
+	var d_gift = PanelContainer.new()
+	d_gift.custom_minimum_size = Vector2(68, 66)
+	d_gift.add_theme_stylebox_override("panel", _cartoon_box(Color(0.36, 0.34, 0.72), Color(0.05, 0.06, 0.08), 10, 2, 2, 4, 4))
+	var dg_v = VBoxContainer.new()
+	dg_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	dg_v.add_child(_outline_lbl("🪙", 22, Color(1, 1, 1), 3))
+	dg_v.add_child(_outline_lbl("+600", 13, Color(1, 0.92, 0.30), 4))
+	d_gift.add_child(dg_v)
+
+	d_hbox.add_child(d_left)
+	d_hbox.add_child(d_gift)
+	daily_card.add_child(d_hbox)
+	ui_home.add_child(daily_card)
+
+	# ── 9. 局内极简商业 HUD（进度条 + 兵力/武器角标 + 右下角空袭大招 + Boss血条） ──
 	ui_inrun = Control.new()
 	ui_inrun.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ui_inrun.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_inrun.visible = false
 	root.add_child(ui_inrun)
 
-	var chip_row = HBoxContainer.new()
-	chip_row.offset_left = 16
-	chip_row.offset_top = 72
-	chip_row.add_theme_constant_override("separation", 10)
-	ui_inrun.add_child(chip_row)
+	prog_wrap = HBoxContainer.new()
+	prog_wrap.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	prog_wrap.offset_left = -160
+	prog_wrap.offset_right = 160
+	prog_wrap.offset_top = 76
+	prog_wrap.offset_bottom = 104
+	prog_wrap.add_theme_constant_override("separation", 6)
+	prog_bar = ProgressBar.new()
+	prog_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prog_bar.custom_minimum_size = Vector2(0, 20)
+	prog_bar.show_percentage = false
+	prog_bar.add_theme_stylebox_override("background", _cartoon_box(Color(0.08, 0.14, 0.24, 0.85), Color(0.04, 0.05, 0.07), 10, 3, 2, 0, 0))
+	prog_bar.add_theme_stylebox_override("fill", _cartoon_box(Color(0.16, 0.72, 1.0), Color(0.04, 0.05, 0.07), 8, 0, 0, 0, 0))
+	prog_wrap.add_child(prog_bar)
+	prog_wrap.add_child(_outline_lbl("🏁", 22, Color(1, 1, 1), 4))
+	ui_inrun.add_child(prog_wrap)
+
+	var chip_col = VBoxContainer.new()
+	chip_col.offset_left = 18
+	chip_col.offset_top = 18
+	chip_col.add_theme_constant_override("separation", 8)
+	ui_inrun.add_child(chip_col)
 
 	var wp_p = PanelContainer.new()
-	wp_p.add_theme_stylebox_override("panel", _style_box(Color(0.08, 0.16, 0.3, 0.84), Color(0.35, 0.85, 1.0), 14))
-	lbl_weapon = Label.new()
-	lbl_weapon.add_theme_font_size_override("font_size", 15)
+	wp_p.add_theme_stylebox_override("panel", _cartoon_box(Color(0.12, 0.24, 0.44, 0.90), Color(0.05, 0.06, 0.08), 10, 3, 3, 12, 5))
+	lbl_weapon = _outline_lbl("🔫 银白尖刺", 15, Color(1, 1, 1), 4)
 	wp_p.add_child(lbl_weapon)
-	chip_row.add_child(wp_p)
+	chip_col.add_child(wp_p)
 
 	var sq_p = PanelContainer.new()
-	sq_p.add_theme_stylebox_override("panel", _style_box(Color(0.06, 0.28, 0.22, 0.84), Color(0.32, 0.98, 0.65), 14))
-	lbl_squad = Label.new()
-	lbl_squad.add_theme_font_size_override("font_size", 15)
+	sq_p.add_theme_stylebox_override("panel", _cartoon_box(Color(0.12, 0.46, 0.30, 0.90), Color(0.05, 0.06, 0.08), 10, 3, 3, 12, 5))
+	lbl_squad = _outline_lbl("👥 1", 15, Color(1, 1, 1), 4)
 	sq_p.add_child(lbl_squad)
-	chip_row.add_child(sq_p)
+	chip_col.add_child(sq_p)
 
-	lbl_combo = Label.new()
-	lbl_combo.offset_left = 18
-	lbl_combo.offset_top = 120
-	lbl_combo.add_theme_font_size_override("font_size", 28)
-	lbl_combo.add_theme_color_override("font_color", Color(1.0, 0.85, 0.15))
-	lbl_combo.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.08))
-	lbl_combo.add_theme_constant_override("outline_size", 7)
+	lbl_combo = _outline_lbl("", 28, Color(1.0, 0.86, 0.16), 7)
+	lbl_combo.offset_left = 20
+	lbl_combo.offset_top = 112
+	lbl_combo.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	lbl_combo.visible = false
 	ui_inrun.add_child(lbl_combo)
 
-	# 右下角：主动空袭大招按钮（按 E 或点击触发，能量不足看广告秒放！）
 	btn_airstrike = Button.new()
 	btn_airstrike.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn_airstrike.offset_left = -220
+	btn_airstrike.offset_left = -210
 	btn_airstrike.offset_right = -20
-	btn_airstrike.offset_top = -88
+	btn_airstrike.offset_top = -86
 	btn_airstrike.offset_bottom = -20
-	btn_airstrike.add_theme_font_size_override("font_size", 17)
-	btn_airstrike.add_theme_stylebox_override("normal", _style_box(Color(0.86, 0.22, 0.16, 0.95), Color(1.0, 0.86, 0.35), 16, 3))
+	btn_airstrike.add_theme_font_size_override("font_size", 16)
+	_style_btn(btn_airstrike, Color(0.86, 0.22, 0.16), 14, 3, 4)
 	btn_airstrike.pressed.connect(try_airstrike)
 	ui_inrun.add_child(btn_airstrike)
 
 	# Boss 血条
 	boss_bar_panel = PanelContainer.new()
 	boss_bar_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	boss_bar_panel.offset_left = -230
-	boss_bar_panel.offset_right = 230
-	boss_bar_panel.offset_top = 74
-	boss_bar_panel.offset_bottom = 140
-	boss_bar_panel.add_theme_stylebox_override("panel", _style_box(Color(0.24, 0.05, 0.08, 0.92), Color(1.0, 0.28, 0.32), 12, 3))
+	boss_bar_panel.offset_left = -220
+	boss_bar_panel.offset_right = 220
+	boss_bar_panel.offset_top = 108
+	boss_bar_panel.offset_bottom = 172
+	boss_bar_panel.add_theme_stylebox_override("panel", _cartoon_box(Color(0.28, 0.06, 0.08, 0.94), Color(0.05, 0.06, 0.08), 12, 3, 4, 12, 6))
 	boss_bar_panel.visible = false
 	var bv = VBoxContainer.new()
-	boss_hp_lbl = Label.new()
-	boss_hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	boss_hp_lbl.add_theme_font_size_override("font_size", 16)
+	boss_hp_lbl = _outline_lbl("BOSS", 16, Color(1, 0.92, 0.35), 4)
 	boss_hp_bar = ProgressBar.new()
 	boss_hp_bar.custom_minimum_size = Vector2(0, 18)
 	boss_hp_bar.show_percentage = false
-	boss_hp_bar.add_theme_stylebox_override("fill", _style_box(Color(0.95, 0.2, 0.24), Color(1, 0.6, 0.3), 6, 0))
+	boss_hp_bar.add_theme_stylebox_override("background", _cartoon_box(Color(0.12, 0.04, 0.06), Color(0.04, 0.04, 0.06), 6, 2, 0, 0, 0))
+	boss_hp_bar.add_theme_stylebox_override("fill", _cartoon_box(Color(0.95, 0.18, 0.22), Color(0.04, 0.04, 0.06), 6, 0, 0, 0, 0))
 	bv.add_child(boss_hp_lbl)
 	bv.add_child(boss_hp_bar)
 	boss_bar_panel.add_child(bv)
 	root.add_child(boss_bar_panel)
 
-	toast_lbl = Label.new()
+	# 中央提示文字
+	toast_lbl = _outline_lbl("", 26, Color(1.0, 0.92, 0.24), 7)
 	toast_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	toast_lbl.offset_left = -300
 	toast_lbl.offset_right = 300
-	toast_lbl.offset_top = 150
-	toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toast_lbl.add_theme_font_size_override("font_size", 28)
-	toast_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.25))
-	toast_lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.08))
-	toast_lbl.add_theme_constant_override("outline_size", 8)
+	toast_lbl.offset_top = 148
 	toast_lbl.visible = false
 	root.add_child(toast_lbl)
 
-	# 开局大厅
-	ui_home = Control.new()
-	ui_home.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui_home.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(ui_home)
+	# ── 10. 永久装备商店弹窗 (SHOP) ──
+	ui_shop = _make_modal_overlay(root)
+	var s_card = PanelContainer.new()
+	s_card.custom_minimum_size = Vector2(560, 420)
+	s_card.add_theme_stylebox_override("panel", _cartoon_box(Color(0.12, 0.20, 0.32, 0.98), Color(0.05, 0.06, 0.08), 18, 4, 6, 18, 16))
+	var sv = VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 12)
+	var s_head = HBoxContainer.new()
+	var s_title = _outline_lbl("🏪 永久军备商店 (GEAR SHOP)", 24, Color(1.0, 0.88, 0.25), 6)
+	s_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var btn_shop_close = Button.new()
+	btn_shop_close.text = "✕"
+	btn_shop_close.custom_minimum_size = Vector2(40, 40)
+	btn_shop_close.add_theme_font_size_override("font_size", 20)
+	_style_btn(btn_shop_close, Color(0.84, 0.22, 0.22), 10, 3, 2)
+	btn_shop_close.pressed.connect(func(): ui_shop.visible = false)
+	s_head.add_child(s_title)
+	s_head.add_child(btn_shop_close)
+	sv.add_child(s_head)
 
-	var title_box = VBoxContainer.new()
-	title_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	title_box.offset_left = -300
-	title_box.offset_right = 300
-	title_box.offset_top = 78
-	var title_lbl = Label.new()
-	title_lbl.text = "真·末日军团"
-	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_lbl.add_theme_font_size_override("font_size", 54)
-	title_lbl.add_theme_color_override("font_outline_color", Color(0.06, 0.25, 0.58))
-	title_lbl.add_theme_constant_override("outline_size", 12)
-	var sub_lbl = Label.new()
-	sub_lbl.text = "4大生态 · 装甲坦克 · 旋转锯片 · 呼叫空袭 · 真实音效"
-	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub_lbl.add_theme_font_size_override("font_size", 16)
-	sub_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.35))
-	sub_lbl.add_theme_color_override("font_outline_color", Color(0.04, 0.06, 0.12))
-	sub_lbl.add_theme_constant_override("outline_size", 5)
-	title_box.add_child(title_lbl)
-	title_box.add_child(sub_lbl)
-	ui_home.add_child(title_box)
+	for item in SHOP_ITEMS:
+		var row = PanelContainer.new()
+		row.add_theme_stylebox_override("panel", _cartoon_box(Color(0.18, 0.28, 0.42), Color(0.05, 0.06, 0.08), 12, 3, 3, 12, 8))
+		var rh = HBoxContainer.new()
+		rh.add_theme_constant_override("separation", 12)
+		var ic = PanelContainer.new()
+		ic.custom_minimum_size = Vector2(54, 54)
+		ic.add_theme_stylebox_override("panel", _cartoon_box(item["col"], Color(0.05, 0.06, 0.08), 10, 3, 2, 0, 0))
+		ic.add_child(_outline_lbl(item["icon"], 26, Color(1, 1, 1), 3))
+		var info = VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var nm = _outline_lbl(item["name"], 18, Color(1, 1, 1), 4)
+		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var ds = _outline_lbl(item["desc"], 13, Color(0.82, 0.92, 1.0), 3)
+		ds.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		info.add_child(nm)
+		info.add_child(ds)
 
-	var bottom_box = VBoxContainer.new()
-	bottom_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bottom_box.offset_left = -310
-	bottom_box.offset_right = 310
-	bottom_box.offset_top = -232
-	bottom_box.offset_bottom = -16
-	bottom_box.add_theme_constant_override("separation", 10)
-	ui_home.add_child(bottom_box)
+		var btn_buy_c = Button.new()
+		btn_buy_c.custom_minimum_size = Vector2(116, 44)
+		btn_buy_c.add_theme_font_size_override("font_size", 15)
+		_style_btn(btn_buy_c, Color(0.24, 0.74, 0.34), 10, 3, 2)
+		btn_buy_c.pressed.connect(func(): buy_shop_item(item, false))
 
-	var cta_row = HBoxContainer.new()
-	cta_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	cta_row.add_theme_constant_override("separation", 14)
+		var btn_buy_g = Button.new()
+		btn_buy_g.custom_minimum_size = Vector2(96, 44)
+		btn_buy_g.add_theme_font_size_override("font_size", 15)
+		_style_btn(btn_buy_g, Color(0.16, 0.62, 0.94), 10, 3, 2)
+		btn_buy_g.pressed.connect(func(): buy_shop_item(item, true))
 
-	var btn_play = Button.new()
-	btn_play.text = "▶ 点击 / 空格 立即出击"
-	btn_play.custom_minimum_size = Vector2(270, 52)
-	btn_play.add_theme_font_size_override("font_size", 21)
-	btn_play.add_theme_stylebox_override("normal", _style_box(Color(0.1, 0.56, 0.96), Color(1, 1, 1), 26, 3))
-	btn_play.pressed.connect(start_run)
-	cta_row.add_child(btn_play)
+		shop_buttons[item["key"]] = {"coin": btn_buy_c, "gem": btn_buy_g}
+		rh.add_child(ic)
+		rh.add_child(info)
+		rh.add_child(btn_buy_c)
+		rh.add_child(btn_buy_g)
+		row.add_child(rh)
+		sv.add_child(row)
 
-	var btn_ad_gold = Button.new()
-	btn_ad_gold.text = "🎬 看广告领坦克 + 黄金战士"
-	btn_ad_gold.custom_minimum_size = Vector2(280, 52)
-	btn_ad_gold.add_theme_font_size_override("font_size", 17)
-	btn_ad_gold.add_theme_stylebox_override("normal", _style_box(Color(0.12, 0.72, 0.38), Color(0.85, 1.0, 0.88), 26, 3))
-	btn_ad_gold.pressed.connect(_on_ad_starter_pressed)
-	cta_row.add_child(btn_ad_gold)
-	bottom_box.add_child(cta_row)
+	s_card.add_child(sv)
+	ui_shop.get_child(0).add_child(s_card)
 
-	var upg_row = HBoxContainer.new()
-	upg_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	upg_row.add_theme_constant_override("separation", 12)
-	btn_upg_rate = _make_upg_button("⚡ 射速", Color(0.12, 0.62, 0.36), func(): buy_upgrade("rate_lv"))
-	btn_upg_dmg = _make_upg_button("💥 伤害", Color(0.14, 0.44, 0.84), func(): buy_upgrade("dmg_lv"))
-	btn_upg_rev = _make_upg_button("🪙 收益", Color(0.82, 0.56, 0.10), func(): buy_upgrade("rev_lv"))
-	upg_row.add_child(btn_upg_rate)
-	upg_row.add_child(btn_upg_dmg)
-	upg_row.add_child(btn_upg_rev)
-	bottom_box.add_child(upg_row)
+	# ── 11. 设置弹窗 (SETTINGS) ──
+	ui_settings = _make_modal_overlay(root)
+	var set_card = PanelContainer.new()
+	set_card.custom_minimum_size = Vector2(340, 220)
+	set_card.add_theme_stylebox_override("panel", _cartoon_box(Color(0.14, 0.22, 0.34, 0.98), Color(0.05, 0.06, 0.08), 16, 4, 6, 18, 16))
+	var set_v = VBoxContainer.new()
+	set_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	set_v.add_theme_constant_override("separation", 14)
+	set_v.add_child(_outline_lbl("⚙ SETTINGS", 24, Color(1, 1, 1), 5))
+	btn_settings_mute = Button.new()
+	btn_settings_mute.text = "🔊 音效：开启"
+	btn_settings_mute.custom_minimum_size = Vector2(0, 48)
+	btn_settings_mute.add_theme_font_size_override("font_size", 18)
+	_style_btn(btn_settings_mute, Color(0.24, 0.68, 0.36), 12, 3, 3)
+	btn_settings_mute.pressed.connect(func():
+		sfx_muted = not sfx_muted
+		btn_settings_mute.text = "🔇 音效：静音" if sfx_muted else "🔊 音效：开启"
+	)
+	var btn_set_close = Button.new()
+	btn_set_close.text = "返回游戏"
+	btn_set_close.custom_minimum_size = Vector2(0, 44)
+	btn_set_close.add_theme_font_size_override("font_size", 18)
+	_style_btn(btn_set_close, Color(0.16, 0.56, 0.92), 12, 3, 3)
+	btn_set_close.pressed.connect(func(): ui_settings.visible = false)
+	set_v.add_child(btn_settings_mute)
+	set_v.add_child(btn_set_close)
+	set_card.add_child(set_v)
+	ui_settings.get_child(0).add_child(set_card)
 
-	# 结算弹窗
+	# ── 12. 结算弹窗 ──
 	ui_result = _make_modal_overlay(root)
 	var r_card = PanelContainer.new()
-	r_card.custom_minimum_size = Vector2(420, 300)
-	r_card.add_theme_stylebox_override("panel", _style_box(Color(0.1, 0.16, 0.28, 0.96), Color(0.45, 0.82, 1.0), 18, 3))
+	r_card.custom_minimum_size = Vector2(430, 310)
+	r_card.add_theme_stylebox_override("panel", _cartoon_box(Color(0.12, 0.20, 0.32, 0.98), Color(0.05, 0.06, 0.08), 18, 4, 6, 18, 16))
 	var rv = VBoxContainer.new()
 	rv.alignment = BoxContainer.ALIGNMENT_CENTER
 	rv.add_theme_constant_override("separation", 12)
-	lbl_res_title = Label.new()
-	lbl_res_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_res_title.add_theme_font_size_override("font_size", 32)
-	lbl_res_sub = Label.new()
-	lbl_res_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_res_sub.add_theme_font_size_override("font_size", 16)
-	lbl_res_stats = Label.new()
-	lbl_res_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_res_stats.add_theme_font_size_override("font_size", 18)
-	lbl_res_stats.add_theme_color_override("font_color", Color(1.0, 0.9, 0.35))
+	lbl_res_title = _outline_lbl("VICTORY!", 34, Color(1.0, 0.90, 0.25), 7)
+	lbl_res_sub = _outline_lbl("", 15, Color(0.92, 0.96, 1.0), 4)
+	lbl_res_stats = _outline_lbl("", 18, Color(1.0, 0.90, 0.35), 5)
 	btn_res_ad = Button.new()
-	btn_res_ad.custom_minimum_size = Vector2(0, 48)
+	btn_res_ad.custom_minimum_size = Vector2(0, 50)
 	btn_res_ad.add_theme_font_size_override("font_size", 18)
-	btn_res_ad.add_theme_stylebox_override("normal", _style_box(Color(0.12, 0.72, 0.38), Color(1, 1, 1), 12, 2))
+	_style_btn(btn_res_ad, Color(0.20, 0.74, 0.34), 12, 3, 3)
 	btn_res_ad.pressed.connect(_on_res_ad_pressed)
 	btn_res_next = Button.new()
 	btn_res_next.custom_minimum_size = Vector2(0, 48)
 	btn_res_next.add_theme_font_size_override("font_size", 18)
-	btn_res_next.add_theme_stylebox_override("normal", _style_box(Color(0.12, 0.52, 0.92), Color(1, 1, 1), 12, 2))
+	_style_btn(btn_res_next, Color(0.16, 0.56, 0.94), 12, 3, 3)
 	btn_res_next.pressed.connect(_on_res_next_pressed)
 	rv.add_child(lbl_res_title)
 	rv.add_child(lbl_res_sub)
@@ -574,33 +878,25 @@ func build_ui() -> void:
 	r_card.add_child(rv)
 	ui_result.get_child(0).add_child(r_card)
 
-	# 激励广告弹窗
+	# ── 13. 激励广告弹窗 ──
 	ui_ad = _make_modal_overlay(root)
 	var a_card = PanelContainer.new()
 	a_card.custom_minimum_size = Vector2(380, 240)
-	a_card.add_theme_stylebox_override("panel", _style_box(Color(0.1, 0.16, 0.28, 0.96), Color(1.0, 0.78, 0.2), 18, 3))
+	a_card.add_theme_stylebox_override("panel", _cartoon_box(Color(0.12, 0.20, 0.32, 0.98), Color(0.98, 0.80, 0.22), 18, 4, 6, 18, 16))
 	var av = VBoxContainer.new()
 	av.alignment = BoxContainer.ALIGNMENT_CENTER
 	av.add_theme_constant_override("separation", 12)
-	var ad_t = Label.new()
-	ad_t.text = "🎬 激励广告支援（演示）"
-	ad_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ad_t.add_theme_font_size_override("font_size", 22)
-	lbl_ad_cd = Label.new()
-	lbl_ad_cd.text = "3"
-	lbl_ad_cd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_ad_cd.add_theme_font_size_override("font_size", 44)
-	lbl_ad_cd.add_theme_color_override("font_color", Color(0.35, 0.96, 0.68))
+	av.add_child(_outline_lbl("🎬 REWARDED AD (演示)", 22, Color(1, 1, 1), 5))
+	lbl_ad_cd = _outline_lbl("3", 44, Color(0.35, 0.96, 0.68), 6)
 	ad_bar = ProgressBar.new()
 	ad_bar.custom_minimum_size = Vector2(0, 14)
 	ad_bar.show_percentage = false
 	btn_ad_claim = Button.new()
-	btn_ad_claim.text = "立即领取并继续"
+	btn_ad_claim.text = "领取奖励并继续"
 	btn_ad_claim.custom_minimum_size = Vector2(0, 46)
 	btn_ad_claim.add_theme_font_size_override("font_size", 18)
-	btn_ad_claim.add_theme_stylebox_override("normal", _style_box(Color(0.12, 0.72, 0.38), Color(1, 1, 1), 12, 2))
+	_style_btn(btn_ad_claim, Color(0.20, 0.74, 0.34), 12, 3, 3)
 	btn_ad_claim.pressed.connect(_on_ad_claim_pressed)
-	av.add_child(ad_t)
 	av.add_child(lbl_ad_cd)
 	av.add_child(ad_bar)
 	av.add_child(btn_ad_claim)
@@ -608,6 +904,82 @@ func build_ui() -> void:
 	ui_ad.get_child(0).add_child(a_card)
 
 	update_home_ui()
+
+
+func _build_upgrade_card(key: String, title: String, icon_txt: String, head_col: Color, body_col: Color, pip_col: Color, btn_col: Color) -> Control:
+	var wrap = Control.new()
+	wrap.custom_minimum_size = Vector2(138, 168)
+
+	var frame = PanelContainer.new()
+	frame.position = Vector2(0, 10)
+	frame.size = Vector2(134, 156)
+	frame.add_theme_stylebox_override("panel", _cartoon_box(body_col, Color(0.05, 0.06, 0.08), 10, 3, 4, 0, 0))
+	wrap.add_child(frame)
+
+	var vb = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 0)
+	frame.add_child(vb)
+
+	# 顶部色块标题栏
+	var head = PanelContainer.new()
+	head.custom_minimum_size = Vector2(0, 30)
+	head.add_theme_stylebox_override("panel", _cartoon_box(head_col, Color(0.05, 0.06, 0.08), 6, 0, 0, 4, 2))
+	head.add_child(_outline_lbl(title, 14, Color(1, 1, 1), 4))
+	vb.add_child(head)
+
+	# 中央图标 + 额外数值标签
+	var mid = VBoxContainer.new()
+	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid.alignment = BoxContainer.ALIGNMENT_CENTER
+	mid.add_theme_constant_override("separation", 0)
+	mid.add_child(_outline_lbl(icon_txt, 32, Color(1, 1, 1), 4))
+	var sub_val = _outline_lbl("", 15, Color(1, 1, 1), 4)
+	sub_val.visible = (key == "rev_lv")
+	mid.add_child(sub_val)
+	vb.add_child(mid)
+
+	# 5 格方块进度点（完全对齐参考图！）
+	var pip_bar = PanelContainer.new()
+	pip_bar.custom_minimum_size = Vector2(0, 20)
+	pip_bar.add_theme_stylebox_override("panel", _cartoon_box(Color(0.08, 0.10, 0.12), Color(0.04, 0.05, 0.07), 0, 2, 0, 4, 3))
+	var pip_row = HBoxContainer.new()
+	pip_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	pip_row.add_theme_constant_override("separation", 4)
+	var pips: Array = []
+	for i in range(5):
+		var p = Panel.new()
+		p.custom_minimum_size = Vector2(20, 12)
+		p.add_theme_stylebox_override("panel", _cartoon_box(pip_col, Color(0.05, 0.06, 0.08), 3, 1, 0, 0, 0))
+		pip_row.add_child(p)
+		pips.append(p)
+	pip_bar.add_child(pip_row)
+	vb.add_child(pip_bar)
+
+	# 底部 UPGRADE 按钮
+	var btn = Button.new()
+	btn.custom_minimum_size = Vector2(0, 42)
+	btn.add_theme_font_size_override("font_size", 13)
+	_style_btn(btn, btn_col, 6, 0, 0)
+	btn.pressed.connect(func(): buy_upgrade(key))
+	vb.add_child(btn)
+
+	# 右上角圆形等级徽章
+	var lv_badge = PanelContainer.new()
+	lv_badge.position = Vector2(106, 0)
+	lv_badge.size = Vector2(32, 32)
+	lv_badge.add_theme_stylebox_override("panel", _cartoon_box(Color(0.96, 0.97, 0.99), Color(0.05, 0.06, 0.08), 16, 3, 2, 0, 0))
+	var lv_lbl = _outline_lbl("1", 15, Color(1, 1, 1), 4)
+	lv_badge.add_child(lv_lbl)
+	wrap.add_child(lv_badge)
+
+	upg_cards[key] = {
+		"btn": btn,
+		"lv_lbl": lv_lbl,
+		"sub_val": sub_val,
+		"pips": pips,
+		"pip_col": pip_col,
+	}
+	return wrap
 
 
 func _make_modal_overlay(parent: Control) -> Control:
@@ -622,25 +994,15 @@ func _make_modal_overlay(parent: Control) -> Control:
 	return bg
 
 
-func _make_upg_button(title: String, col: Color, cb: Callable) -> Button:
-	var btn = Button.new()
-	btn.custom_minimum_size = Vector2(188, 92)
-	btn.add_theme_font_size_override("font_size", 16)
-	btn.add_theme_stylebox_override("normal", _style_box(col, Color(1, 1, 1, 0.9), 14, 2))
-	btn.add_theme_stylebox_override("hover", _style_box(col.lightened(0.15), Color(1, 1, 1), 14, 2))
-	btn.add_theme_stylebox_override("disabled", _style_box(Color(0.22, 0.25, 0.3, 0.7), Color(0.5, 0.5, 0.5), 14, 2))
-	btn.text = title
-	btn.pressed.connect(cb)
-	return btn
-
-
 func get_upg_cost(key: String) -> int:
-	return int(round(50.0 * pow(1.42, save_data[key])))
+	return int(round(80.0 * pow(1.48, max(0, save_data[key] - 1))))
 
 
 func buy_upgrade(key: String) -> void:
 	var cost = get_upg_cost(key)
 	if save_data["coins"] < cost:
+		show_toast("🪙 金币不足！点击左下角 Watch AD 免费领 +600！")
+		play_sfx("gate_bad")
 		return
 	save_data["coins"] -= cost
 	save_data[key] += 1
@@ -650,22 +1012,95 @@ func buy_upgrade(key: String) -> void:
 	prepare_stage()
 
 
+func open_shop_modal() -> void:
+	refresh_shop_ui()
+	ui_shop.visible = true
+
+
+func refresh_shop_ui() -> void:
+	for item in SHOP_ITEMS:
+		var k: String = item["key"]
+		var owned: bool = save_data[k] > 0
+		var bc: Button = shop_buttons[k]["coin"]
+		var bg: Button = shop_buttons[k]["gem"]
+		if owned:
+			bc.text = "✓ 已装备"
+			bc.disabled = true
+			bg.visible = false
+		else:
+			bc.text = "🪙 %d" % item["coins"]
+			bc.disabled = save_data["coins"] < item["coins"]
+			bg.visible = true
+			bg.text = "💎 %d" % item["gems"]
+			bg.disabled = save_data["gems"] < item["gems"]
+
+
+func buy_shop_item(item: Dictionary, use_gems: bool) -> void:
+	var k: String = item["key"]
+	if save_data[k] > 0:
+		return
+	if use_gems:
+		if save_data["gems"] < item["gems"]:
+			return
+		save_data["gems"] -= item["gems"]
+	else:
+		if save_data["coins"] < item["coins"]:
+			return
+		save_data["coins"] -= item["coins"]
+	save_data[k] = 1
+	persist_save()
+	play_sfx("weapon_unlock")
+	refresh_shop_ui()
+	update_home_ui()
+	prepare_stage()
+	show_toast("🎉 解锁永久装备：%s！" % item["name"])
+
+
 func update_home_ui() -> void:
-	lbl_coins.text = "🪙 %d" % (save_data["coins"] + run_coins)
-	lbl_stage.text = "第 %d 关 · %s" % [save_data["stage"], cur_biome["name"]]
-	var r_cost = get_upg_cost("rate_lv")
-	var d_cost = get_upg_cost("dmg_lv")
-	var v_cost = get_upg_cost("rev_lv")
-	btn_upg_rate.text = "⚡ 射速 Lv.%d\n🪙 %d" % [save_data["rate_lv"] + 1, r_cost]
-	btn_upg_rate.disabled = save_data["coins"] < r_cost
-	btn_upg_dmg.text = "💥 伤害 Lv.%d\n🪙 %d" % [save_data["dmg_lv"] + 1, d_cost]
-	btn_upg_dmg.disabled = save_data["coins"] < d_cost
-	btn_upg_rev.text = "🪙 收益 x%.1f\n🪙 %d" % [1.0 + save_data["rev_lv"] * 0.25, v_cost]
-	btn_upg_rev.disabled = save_data["coins"] < v_cost
+	lbl_coins.text = str(save_data["coins"] + run_coins)
+	lbl_gems.text = str(save_data["gems"])
+	lbl_level_banner.text = ("Level %d ★" % save_data["stage"]) if ranked_mode else ("Level %d" % save_data["stage"])
+
+	for k in ["rate_lv", "dmg_lv", "rev_lv"]:
+		var card: Dictionary = upg_cards[k]
+		var lv: int = save_data[k]
+		var cost = get_upg_cost(k)
+		card["lv_lbl"].text = str(lv)
+		card["btn"].text = "UPGRADE\n🪙 %d" % cost
+		card["btn"].disabled = save_data["coins"] < cost
+		if k == "rev_lv":
+			card["sub_val"].text = "x%.1f" % (1.0 + (lv - 1) * 0.2)
+		var filled = ((lv - 1) % 5) + 1
+		for i in range(5):
+			var p: Panel = card["pips"][i]
+			var col = card["pip_col"] if i < filled else Color(0.28, 0.30, 0.34)
+			p.add_theme_stylebox_override("panel", _cartoon_box(col, Color(0.05, 0.06, 0.08), 3, 1, 0, 0, 0))
+
+	if save_data["gems"] >= 1:
+		btn_add_soldier_act.text = "💎 1"
+	else:
+		btn_add_soldier_act.text = "🎬 AD"
+	lbl_add_soldier_info.text = ("+%d READY" % extra_run_soldiers) if extra_run_soldiers > 0 else "ADD SOLDIER"
+
+	lbl_ranked_tag.text = "RANKED 2x" if ranked_mode else "RANKED"
+	lbl_ranked_tag.add_theme_color_override("font_color", Color(1.0, 0.88, 0.22) if ranked_mode else Color(1, 1, 1))
+
+	if daily_cd_sec <= 0.0 and save_data["daily_claimed"] == 0:
+		lbl_daily_timer.text = "READY!"
+		btn_daily_claim.text = "CLAIM"
+		btn_daily_claim.disabled = false
+	else:
+		var rem = maxi(1, int(ceil(daily_cd_sec)))
+		var hh = rem / 3600
+		var mm = (rem % 3600) / 60
+		var ss = rem % 60
+		lbl_daily_timer.text = "%02d:%02d:%02d" % [hh, mm, ss]
+		btn_daily_claim.text = "CLAIMED"
+		btn_daily_claim.disabled = true
 
 
 # ==============================================================================
-# 构建 4 大生态关卡场景 + 丰富动态机关/油桶/坦克箱/大锯片/神秘盲盒门/双 Boss
+# 关卡生成：紧绷商业难度曲线 + 自爆怪(Bomber) + 远程毒液怪(Spitter) + 重装盾兵 + Boss
 # ==============================================================================
 func clear_children(node: Node) -> void:
 	for c in node.get_children():
@@ -691,6 +1126,7 @@ func prepare_stage() -> void:
 	obstacles.clear()
 	saws.clear()
 	enemies.clear()
+	enemy_bullets.clear()
 	coins_3d.clear()
 	bullets.clear()
 	particles.clear()
@@ -701,8 +1137,9 @@ func prepare_stage() -> void:
 	cur_biome = BIOMES[(save_data["stage"] - 1) % BIOMES.size()]
 	apply_biome_sky()
 
-	stage_length = 235.0 + minf(120.0, (save_data["stage"] - 1) * 20.0)
-	var diff = 1.0 + (save_data["stage"] - 1) * 0.32
+	stage_length = 245.0 + minf(120.0, (save_data["stage"] - 1) * 20.0)
+	var rank_mult = 1.65 if ranked_mode else 1.0
+	var diff = (1.0 + (save_data["stage"] - 1) * 0.36) * rank_mult
 
 	# 1. 跑道主路面
 	var deck = MeshInstance3D.new()
@@ -719,37 +1156,50 @@ func prepare_stage() -> void:
 	deck.position = Vector3(0, 0, -stage_length * 0.5 + 12.0)
 	world_root.add_child(deck)
 
-	# 2. 路缘 + 生态专属场景建筑（跨海大桥塔 / 沙漠赤红峡谷 / 废土高楼 / 极地冰峰）
+	# 2. 场景生态建筑
 	build_biome_scenery()
 
-	# 3. 丰富关卡流程编排（开门双选 -> 敌潮+爆炸油桶+轮胎 -> 移动门/神秘门 -> 大锯片+重装盾兵+坦克箱 -> 关底 Boss）
-	spawn_math_gate(-2.6, -24.0, "add", -5, false)
-	spawn_math_gate(2.6, -24.0, "add", 5, false)
+	# 3. 开局可见先遣红衣小队（复刻参考图一进入画面就能看到前方桥面敌群！）
+	for i in range(6):
+		var ex = randf_range(-2.2, 2.2)
+		var ez = -13.5 - float(i) * 1.45
+		spawn_enemy(ex, ez, int(round(36.0 * diff)), "red")
 
-	var z := -46.0
+	# 开门第一道紧绷红蓝选择门
+	spawn_math_gate(-2.6, -28.0, "add", -8, false)
+	spawn_math_gate(2.6, -28.0, "add", 4, false)
+
+	var z := -50.0
 	var step := 1
 	var next_tier := 1
 	var tank_box_spawned := false
 	while z > -stage_length + 34.0:
 		var pattern = step % 4
 		if pattern == 1:
-			# 猩红敌军 + 紫色重装防爆盾兵 + 红黄爆炸油桶 + 巨型越野轮胎堆
-			var side = -1.8 if (step % 2 == 1) else 1.8
-			var count = mini(14, 6 + step + save_data["stage"])
+			# 猩红敌潮 + 橙色自爆怪(Bomber) + 绿色远程毒液怪(Spitter) + 重装盾兵 + 爆炸油桶 + 高血量轮胎墙
+			var side = -1.7 if (step % 2 == 1) else 1.7
+			var count = mini(14, 7 + step + save_data["stage"])
 			for i in range(count):
-				var ex = clamp(side + randf_range(-2.3, 2.3), -LANE_LIMIT, LANE_LIMIT)
-				var ez = z + randf_range(-4.0, 4.0)
-				var is_heavy = (i == 0 and step >= 2)
-				spawn_enemy(ex, ez, int(round((115.0 if is_heavy else 30.0) * diff)), false, is_heavy)
-			spawn_barrel_obstacle(side * 0.85, z + 4.8, int(round(26.0 * diff)))
-			spawn_tire_obstacle(-side * 1.15, z - 1.0, int(round((150.0 + step * 50.0) * diff)))
+				var ex = clamp(side + randf_range(-2.4, 2.4), -LANE_LIMIT, LANE_LIMIT)
+				var ez = z + randf_range(-4.5, 4.0)
+				var etype = "red"
+				if i == 0:
+					etype = "bomber"
+				elif i == 1:
+					etype = "spitter"
+				elif i == 2 and step >= 2:
+					etype = "heavy"
+				var base_hp = 145.0 if etype == "heavy" else (62.0 if etype == "bomber" else (58.0 if etype == "spitter" else 38.0))
+				spawn_enemy(ex, ez, int(round(base_hp * diff)), etype)
+			spawn_barrel_obstacle(side * 0.85, z + 5.2, int(round(32.0 * diff)))
+			spawn_tire_obstacle(-side * 1.15, z - 1.2, int(round((220.0 + step * 75.0) * diff)))
 		elif pattern == 2:
-			# 红蓝数学门（中后段加入左右移动门！）
-			var moving = step >= 4
+			# 高压红蓝数学门（高额负值逼迫精准射门翻蓝或走位）
+			var moving = step >= 3
 			var good_types = ["add", "mul", "rate", "dmg"]
 			var gt = good_types[randi() % good_types.size()]
-			var gv = 2 if gt == "mul" else (randi_range(6, 14) if gt == "add" else randi_range(20, 35))
-			var bv = -randi_range(6, 14)
+			var gv = 2 if gt == "mul" else (randi_range(5, 11) if gt == "add" else randi_range(18, 30))
+			var bv = -randi_range(10, 22)
 			if randf() < 0.5:
 				spawn_math_gate(-2.6, z, "add", bv, moving)
 				spawn_math_gate(2.6, z, gt, gv, moving)
@@ -757,40 +1207,43 @@ func prepare_stage() -> void:
 				spawn_math_gate(-2.6, z, gt, gv, moving)
 				spawn_math_gate(2.6, z, "add", bv, moving)
 		elif pattern == 3:
-			# 旋转金属大锯片机关 + 玻璃武器箱 / 重装坦克召唤箱
-			spawn_saw_trap(z + 3.5, 3.2 if (step % 2 == 1) else -3.2)
-			if not tank_box_spawned and step >= 3:
-				spawn_weapon_box(2.0, z - 4.0, 99, int(round(160.0 * diff))) # 99 = 召唤重装装甲坦克
+			# 旋转金属大锯片 + 远程毒液狙击 + 玻璃武器箱 / 重装坦克箱
+			spawn_saw_trap(z + 3.8, 3.6 if (step % 2 == 1) else -3.6)
+			spawn_enemy(2.6 if (step % 2 == 1) else -2.6, z - 6.5, int(round(65.0 * diff)), "spitter")
+			if not tank_box_spawned and step >= 3 and save_data["gear_tank"] == 0:
+				spawn_weapon_box(2.0, z - 4.0, 99, int(round(240.0 * diff)))
 				tank_box_spawned = true
 			elif next_tier <= 2:
-				spawn_weapon_box(-2.0, z - 4.0, next_tier, int(round((120.0 + next_tier * 85.0) * diff)))
+				spawn_weapon_box(-2.0, z - 4.0, next_tier, int(round((170.0 + next_tier * 115.0) * diff)))
 				next_tier += 1
 			else:
-				spawn_tire_obstacle(0.0, z - 4.5, int(round((220.0 + step * 45.0) * diff)))
+				spawn_tire_obstacle(0.0, z - 4.5, int(round((300.0 + step * 65.0) * diff)))
 		else:
-			# 金色神秘盲盒门 (?) + 强力猩红+重装护卫波
+			# 金色神秘盲盒门 (?) + 自爆/重装混合伏击波
 			spawn_math_gate(-2.6, z, "mystery", 1, false)
-			spawn_math_gate(2.6, z, "add", randi_range(5, 11), false)
-			for i in range(6):
-				spawn_enemy(randf_range(-3.6, 3.6), z - 9.0 + randf_range(-2.5, 2.5), int(round(36.0 * diff)), false, i == 0)
+			spawn_math_gate(2.6, z, "add", randi_range(4, 9), false)
+			for i in range(7):
+				var et = "bomber" if i == 0 else ("heavy" if i == 1 else ("spitter" if i == 2 else "red"))
+				var bhp = 150.0 if et == "heavy" else (65.0 if et != "red" else 42.0)
+				spawn_enemy(randf_range(-3.6, 3.6), z - 9.0 + randf_range(-2.5, 2.5), int(round(bhp * diff)), et)
 
 		z -= 25.0
 		step += 1
 
-	# 4. 关底双形态轮换 Boss（红帽重装魔王 / 巨型独眼触手怪）
-	spawn_enemy(0.0, -stage_length, int(round(1900.0 * diff)), true, false)
+	# 4. 关底高血量双形态 Boss
+	spawn_enemy(0.0, -stage_length, int(round(2450.0 * diff)), "boss")
 
-	# 5. 初始化小队状态
+	# 5. 初始化小队与永久装备加成
 	squad_x = 0.0
 	target_x = 0.0
 	squad_z = 0.0
-	weapon_tier = 2 if starter_boost else 0
-	is_golden = starter_boost
-	has_tank = starter_boost
-	airstrike_charge = 50.0
-	fire_rate_mult = 1.0 + save_data["rate_lv"] * 0.14
-	dmg_mult = 1.0 + save_data["dmg_lv"] * 0.18
-	squad_count = 1 + (6 if starter_boost else 0)
+	weapon_tier = 0
+	is_golden = false
+	has_tank = (save_data["gear_tank"] > 0)
+	airstrike_charge = 35.0
+	fire_rate_mult = 1.0 + (save_data["rate_lv"] - 1) * 0.14
+	dmg_mult = (1.0 + (save_data["dmg_lv"] - 1) * 0.18) * (1.35 if save_data["gear_ap"] > 0 else 1.0)
+	squad_count = 1 + extra_run_soldiers
 	run_coins = 0
 	run_kills = 0
 	combo_count = 0
@@ -864,7 +1317,6 @@ func build_biome_scenery() -> void:
 			world_root.add_child(cross)
 			z_t -= 72.0
 	else:
-		# 沙漠峡谷 / 废土都市地面与两侧大型低多边形景物
 		var ground = MeshInstance3D.new()
 		var gm = PlaneMesh.new()
 		gm.size = Vector2(1800.0, 1800.0)
@@ -960,7 +1412,7 @@ func refresh_gate_visual(g: Dictionary) -> void:
 	if g["type"] == "mystery":
 		g["pillar_mat"].albedo_color = Color(1.0, 0.76, 0.12)
 		g["pane_mat"].albedo_color = Color(1.0, 0.78, 0.14, 0.58)
-		g["lbl"].text = "?\n神秘盲盒"
+		g["lbl"].text = "?\nMYSTERY"
 		return
 	var good: bool = (g["val"] >= 2) if g["type"] == "mul" else (g["val"] >= 0)
 	if good:
@@ -973,8 +1425,8 @@ func refresh_gate_visual(g: Dictionary) -> void:
 	var v: int = g["val"]
 	match g["type"]:
 		"mul": g["lbl"].text = "×%d" % v
-		"rate": g["lbl"].text = "射速\n+%d%%" % v if v >= 0 else "射速\n%d%%" % v
-		"dmg": g["lbl"].text = "伤害\n+%d%%" % v if v >= 0 else "伤害\n%d%%" % v
+		"rate": g["lbl"].text = "RATE\n+%d%%" % v if v >= 0 else "RATE\n%d%%" % v
+		"dmg": g["lbl"].text = "DMG\n+%d%%" % v if v >= 0 else "DMG\n%d%%" % v
 		_: g["lbl"].text = "+%d" % v if v >= 0 else "%d" % v
 
 
@@ -1048,25 +1500,30 @@ func _make_hp_label(txt: String, col: Color, y_off: float) -> Label3D:
 	return lbl
 
 
-func spawn_enemy(ex: float, ez: float, hp: int, is_boss: bool, is_heavy: bool) -> void:
+func spawn_enemy(ex: float, ez: float, hp: int, etype: String) -> void:
 	var scn: PackedScene
-	if is_boss:
-		scn = scn_boss_eye if cur_biome["boss_type"] == "eye" else scn_boss_titan
-	else:
-		scn = scn_enemy_heavy if is_heavy else scn_enemy_red
+	match etype:
+		"boss": scn = scn_boss_eye if cur_biome["boss_type"] == "eye" else scn_boss_titan
+		"heavy": scn = scn_enemy_heavy
+		"bomber": scn = scn_enemy_bomber
+		"spitter": scn = scn_enemy_spitter
+		_: scn = scn_enemy_red
+
 	var inst = scn.instantiate()
 	inst.position = Vector3(ex, 0, ez)
 	world_root.add_child(inst)
 	var mats = apply_toon_and_outline(inst)
 
+	var spd = 2.4 if etype == "boss" else (3.0 if etype == "heavy" else (4.9 if etype == "bomber" else (3.1 if etype == "spitter" else 4.3)))
 	var e = {
 		"node": inst, "x": ex, "z": ez, "hp": hp, "max_hp": hp,
-		"speed": 2.4 if is_boss else (3.1 if is_heavy else 4.3),
-		"is_boss": is_boss, "is_heavy": is_heavy,
+		"speed": spd, "etype": etype,
+		"is_boss": etype == "boss", "is_heavy": etype == "heavy",
+		"spit_cd": randf_range(0.8, 1.8),
 		"mats": mats, "flash": 0.0, "phase": randf() * TAU,
 	}
 	enemies.append(e)
-	if is_boss:
+	if etype == "boss":
 		boss_ref = e
 
 
@@ -1101,19 +1558,20 @@ func sync_soldiers(rebuild_all := false) -> void:
 		s["node"].queue_free()
 
 	squad_badge.text = str(squad_count)
-	squad_badge.visible = squad_count > 0
-	lbl_squad.text = "👥 兵力: %d%s" % [squad_count, " + 🚜坦克" if has_tank else ""]
+	squad_badge.visible = squad_count > 1 or state != "home"
+	lbl_squad.text = "👥 兵力: %d%s" % [squad_count, " + 🚜" if has_tank else ""]
 
 
 func update_inrun_hud() -> void:
-	lbl_coins.text = "🪙 %d" % (save_data["coins"] + run_coins)
-	lbl_squad.text = "👥 兵力: %d%s" % [squad_count, " + 🚜坦克" if has_tank else ""]
+	lbl_coins.text = str(save_data["coins"] + run_coins)
+	lbl_gems.text = str(save_data["gems"])
+	lbl_squad.text = "👥 兵力: %d%s" % [squad_count, " + 🚜" if has_tank else ""]
 	lbl_weapon.text = "🔫 银白尖刺" if weapon_tier == 0 else ("⚡ 紫电等离子" if weapon_tier == 1 else "👑 黄金加特林")
 
 	if airstrike_charge >= 100.0:
-		btn_airstrike.text = "✈️ 呼叫空袭轰炸 [E]\n⚡ 已就绪！"
+		btn_airstrike.text = "✈️ 呼叫空袭 [E]\n⚡ 已就绪！"
 	else:
-		btn_airstrike.text = "✈️ 呼叫空袭 (%d%%)\n🎬 点击看广告秒放" % int(airstrike_charge)
+		btn_airstrike.text = "✈️ 呼叫空袭 (%d%%)\n🎬 看广告秒放" % int(airstrike_charge)
 
 
 func show_toast(msg: String) -> void:
@@ -1125,10 +1583,14 @@ func show_toast(msg: String) -> void:
 func start_run() -> void:
 	if state != "home":
 		return
+	if ui_shop.visible or ui_settings.visible:
+		return
 	state = "playing"
 	ui_home.visible = false
 	ui_inrun.visible = true
+	extra_run_soldiers = 0
 	play_sfx("gate_good")
+	sync_soldiers()
 	update_inrun_hud()
 
 
@@ -1149,13 +1611,12 @@ func execute_airstrike() -> void:
 	play_sfx("airstrike", 1.0, -2.0)
 	shake = 14.0
 	show_toast("✈️ 武装直升机地毯式空袭轰炸！！")
-	# 在前方 6 个落点引爆巨型火球冲击波
 	for k in range(6):
 		var bx = randf_range(-3.6, 3.6)
 		var bz = squad_z - 7.0 - k * 5.0
 		spawn_sparks(Vector3(bx, 1.5, bz), Color(1.0, 0.45, 0.12), 18)
 		spawn_float_3d(Vector3(bx, 3.0, bz), "💥空袭!", Color(1.0, 0.72, 0.2))
-	var strike_dmg = 420.0 * dmg_mult * (1.0 + (save_data["stage"] - 1) * 0.4)
+	var strike_dmg = 440.0 * dmg_mult * (1.0 + (save_data["stage"] - 1) * 0.4)
 	for i in range(enemies.size() - 1, -1, -1):
 		var e = enemies[i]
 		if squad_z - e["z"] > -2.0 and squad_z - e["z"] < 38.0:
@@ -1169,13 +1630,14 @@ func execute_airstrike() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if ad_active:
+	if ad_active or ui_shop.visible or ui_settings.visible or ui_result.visible:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			if state == "home":
-				var vp_h = get_viewport().get_visible_rect().size.y
-				if event.position.y < vp_h - 240:
+				var vp = get_viewport().get_visible_rect().size
+				# 仅在点击中央桥面安全区域时立即开跑（避免误触四周商业按钮）
+				if event.position.y > 140 and event.position.y < vp.y - 195 and event.position.x > 120 and event.position.x < vp.x - 150:
 					start_run()
 			if state == "playing" or state == "boss":
 				dragging = true
@@ -1197,6 +1659,11 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	var dt = minf(delta, 0.05)
 	time_acc += dt
+
+	if daily_cd_sec > 0.0:
+		daily_cd_sec = maxf(0.0, daily_cd_sec - dt)
+		if state == "home":
+			update_home_ui()
 
 	if ad_active:
 		ad_timer -= dt
@@ -1248,26 +1715,31 @@ func _process(delta: float) -> void:
 		s["node"].position = Vector3(sx, bob, sz)
 		s["node"].rotation.z = sin(time_acc * 12.0 + s["phase"]) * 0.08 if running else 0.0
 
-	# 重装支援坦克伴随推进并定时轰射重炮！
 	if has_tank and tank_node and is_instance_valid(tank_node):
-		var tx = clamp(squad_x + 2.0, -LANE_LIMIT + 0.4, LANE_LIMIT - 0.4)
-		tank_node.position = Vector3(tx, 0.0, squad_z + 1.4)
+		var tx = clamp(squad_x + 2.15, -LANE_LIMIT + 0.4, LANE_LIMIT - 0.4)
+		tank_node.position = Vector3(tx, 0.0, squad_z - 0.15)
 		if running:
 			tank_fire_cd -= dt
 			if tank_fire_cd <= 0.0:
 				tank_fire_cd = 1.65
-				fire_tank_shell(Vector3(tx, 1.25, squad_z - 0.8))
+				fire_tank_shell(Vector3(tx, 1.25, squad_z - 1.8))
 
 	squad_badge.position = Vector3(squad_x, 2.75, squad_z)
 	sun.position = Vector3(squad_x + 14.0, 26.0, squad_z + 14.0)
 
 	shake = maxf(0.0, shake - dt * 20.0)
-	cam.position = Vector3(squad_x * 0.34 + randf_range(-0.1, 0.1) * shake, 8.6 + randf_range(-0.1, 0.1) * shake, squad_z + 10.6)
-	cam.look_at(Vector3(squad_x * 0.26, 1.4, squad_z - 15.0), Vector3.UP)
+	if state == "home":
+		# 大厅构图对齐参考图：主角完整站立于桥面正中央（约 56% 屏高），完全高于底部 3 张升级卡
+		cam.position = Vector3(0.0, 10.2, 13.0)
+		cam.look_at(Vector3(0.0, 0.3, -6.2), Vector3.UP)
+	else:
+		cam.position = Vector3(squad_x * 0.34 + randf_range(-0.1, 0.1) * shake, 9.2 + randf_range(-0.1, 0.1) * shake, squad_z + 12.0)
+		cam.look_at(Vector3(squad_x * 0.26, 1.2, squad_z - 14.5), Vector3.UP)
 
 	if running:
 		update_firing(dt)
 		update_bullets(dt)
+		update_enemy_bullets(dt)
 		update_gates(dt)
 		update_obstacles(dt)
 		update_saws(dt)
@@ -1285,7 +1757,18 @@ func fire_tank_shell(pos: Vector3) -> void:
 	b.material_override = mat_tank_shell
 	b.position = pos
 	bullets_root.add_child(b)
-	bullets.append({"node": b, "x": pos.x, "z": pos.z, "vz": -50.0, "dmg": 180.0 * dmg_mult, "splash": 4.2, "life": 1.1})
+	bullets.append({"node": b, "x": pos.x, "z": pos.z, "vz": -50.0, "dmg": 185.0 * dmg_mult, "splash": 4.2, "crit": false, "life": 1.1})
+
+
+func fire_enemy_acid(from_pos: Vector3, target_px: float) -> void:
+	var b = MeshInstance3D.new()
+	b.mesh = mesh_acid
+	b.material_override = mat_acid_orb
+	b.position = from_pos
+	bullets_root.add_child(b)
+	var dx = clamp(target_px - from_pos.x, -4.5, 4.5)
+	var vx = dx * 0.85
+	enemy_bullets.append({"node": b, "x": from_pos.x, "z": from_pos.z, "vx": vx, "vz": 14.5, "life": 2.4})
 
 
 func update_firing(dt: float) -> void:
@@ -1306,14 +1789,15 @@ func update_firing(dt: float) -> void:
 
 		for i in range(volley):
 			var src = soldiers[i % soldiers.size()]["node"]
+			var is_crit = (save_data["gear_crit"] > 0 and randf() < 0.30)
 			var b = MeshInstance3D.new()
 			if weapon_tier == 0:
 				b.mesh = mesh_dart
-				b.material_override = mat_dart
+				b.material_override = mat_gold_bolt if is_crit else mat_dart
 				b.rotation_degrees.x = -90.0
 			elif weapon_tier == 1:
 				b.mesh = mesh_plasma
-				b.material_override = mat_plasma
+				b.material_override = mat_gold_bolt if is_crit else mat_plasma
 				b.rotation_degrees.x = 90.0
 			else:
 				b.mesh = mesh_plasma
@@ -1324,7 +1808,12 @@ func update_firing(dt: float) -> void:
 			var bz = src.position.z - 0.9
 			b.position = Vector3(bx, 1.05, bz)
 			bullets_root.add_child(b)
-			bullets.append({"node": b, "x": bx, "z": bz, "vz": -66.0 if weapon_tier >= 1 else -58.0, "dmg": per_bullet, "splash": 0.0, "life": 0.85})
+			bullets.append({
+				"node": b, "x": bx, "z": bz,
+				"vz": -66.0 if weapon_tier >= 1 else -58.0,
+				"dmg": per_bullet * (2.2 if is_crit else 1.0),
+				"splash": 0.0, "crit": is_crit, "life": 0.85,
+			})
 
 
 func update_bullets(dt: float) -> void:
@@ -1379,9 +1868,11 @@ func update_bullets(dt: float) -> void:
 		if not hit:
 			for ei in range(enemies.size() - 1, -1, -1):
 				var e = enemies[ei]
-				var rad = 2.3 if e["is_boss"] else (1.1 if e["is_heavy"] else 0.78)
+				var rad = 2.3 if e["is_boss"] else (1.1 if e["is_heavy"] else 0.82)
 				if absf(b["z"] - e["z"]) < rad and absf(b["x"] - e["x"]) < rad:
 					hit = true
+					if b["crit"] and randf() < 0.25:
+						spawn_float_3d(Vector3(e["x"], 2.2, e["z"]), "CRIT!", Color(1.0, 0.92, 0.20))
 					if b["splash"] > 0.0:
 						play_sfx("explosion", 1.1, -4.0)
 						spawn_sparks(Vector3(b["x"], 1.2, b["z"]), Color(1.0, 0.45, 0.12), 16)
@@ -1395,6 +1886,32 @@ func update_bullets(dt: float) -> void:
 		if hit or b["life"] <= 0.0:
 			b["node"].queue_free()
 			bullets.remove_at(i)
+
+
+func update_enemy_bullets(dt: float) -> void:
+	for i in range(enemy_bullets.size() - 1, -1, -1):
+		var eb = enemy_bullets[i]
+		eb["x"] += eb["vx"] * dt
+		eb["z"] += eb["vz"] * dt
+		eb["life"] -= dt
+		eb["node"].position = Vector3(eb["x"], 1.05, eb["z"])
+		var hit := false
+		if Vector2(eb["x"] - squad_x, eb["z"] - squad_z).length() < 1.35:
+			hit = true
+			var loss = 1 if save_data["gear_vest"] > 0 else 2
+			squad_count = maxi(0, squad_count - loss)
+			play_sfx("gate_bad", 1.15)
+			shake = 5.0
+			spawn_sparks(Vector3(eb["x"], 1.1, eb["z"]), Color(0.32, 1.0, 0.24), 10)
+			spawn_float_3d(Vector3(squad_x, 3.1, squad_z), "🧪 -%d" % loss, Color(0.38, 1.0, 0.30))
+			sync_soldiers()
+			update_inrun_hud()
+			if squad_count <= 0:
+				end_run(false)
+				return
+		if hit or eb["life"] <= 0.0 or eb["z"] > squad_z + 4.0:
+			eb["node"].queue_free()
+			enemy_bullets.remove_at(i)
 
 
 func destroy_obstacle(ob: Dictionary) -> void:
@@ -1412,7 +1929,7 @@ func destroy_obstacle(ob: Dictionary) -> void:
 		shake = 12.0
 		spawn_sparks(Vector3(ob["x"], 1.2, ob["z"]), Color(1.0, 0.35, 0.12), 26)
 		spawn_float_3d(Vector3(ob["x"], 2.5, ob["z"]), "💥 BOOM!", Color(1.0, 0.65, 0.15))
-		var b_dmg = 360.0 * (1.0 + (save_data["stage"] - 1) * 0.35)
+		var b_dmg = 380.0 * (1.0 + (save_data["stage"] - 1) * 0.35)
 		for e in enemies.duplicate():
 			if Vector2(e["x"] - ob["x"], e["z"] - ob["z"]).length() <= 7.8:
 				damage_enemy(e, b_dmg)
@@ -1459,10 +1976,21 @@ func damage_enemy(e: Dictionary, dmg: float) -> void:
 		combo_timer = 2.6
 		lbl_combo.text = "🔥 COMBO x%d" % combo_count
 		lbl_combo.visible = combo_count >= 3
-		airstrike_charge = minf(100.0, airstrike_charge + (20.0 if e["is_heavy"] else 6.0))
+		airstrike_charge = minf(100.0, airstrike_charge + (18.0 if e["is_heavy"] else 5.5))
 
-		var rev = 1.0 + save_data["rev_lv"] * 0.25
-		run_coins += int(round((160.0 if e["is_boss"] else (18.0 if e["is_heavy"] else 6.0)) * rev))
+		# 自爆怪提前击杀会连锁炸伤周围敌军！
+		if e["etype"] == "bomber":
+			play_sfx("explosion", 1.15, -4.0)
+			spawn_sparks(Vector3(e["x"], 1.2, e["z"]), Color(1.0, 0.48, 0.12), 20)
+			spawn_float_3d(Vector3(e["x"], 2.4, e["z"]), "💥 连锁引爆!", Color(1.0, 0.62, 0.15))
+			var aoed = 140.0 * (1.0 + (save_data["stage"] - 1) * 0.35)
+			for sub in enemies.duplicate():
+				if Vector2(sub["x"] - e["x"], sub["z"] - e["z"]).length() <= 4.5:
+					damage_enemy(sub, aoed)
+
+		var rev = (1.0 + (save_data["rev_lv"] - 1) * 0.2) * (2.0 if ranked_mode else 1.0)
+		var base_c = 180.0 if e["is_boss"] else (20.0 if e["is_heavy"] else (12.0 if e["etype"] != "red" else 6.0))
+		run_coins += int(round(base_c * rev))
 		spawn_sparks(Vector3(e["x"], 1.1, e["z"]), Color(1.0, 0.3, 0.25), 26 if e["is_boss"] else 6)
 		if e["is_boss"]:
 			play_sfx("explosion", 0.75, -1.0)
@@ -1470,7 +1998,7 @@ func damage_enemy(e: Dictionary, dmg: float) -> void:
 				spawn_3d_coin(e["x"] + randf_range(-2.5, 2.5), e["z"] + randf_range(-2.0, 2.0))
 			end_run(true)
 		else:
-			if e["is_heavy"] or randf() < 0.35:
+			if e["is_heavy"] or e["etype"] == "bomber" or randf() < 0.35:
 				for k in range(3 if e["is_heavy"] else 1):
 					spawn_3d_coin(e["x"] + randf_range(-0.8, 0.8), e["z"] + randf_range(-0.8, 0.8))
 		update_inrun_hud()
@@ -1487,7 +2015,7 @@ func update_gates(dt: float) -> void:
 		if g["used"]:
 			continue
 		if g["moving"]:
-			g["x"] = clamp(g["base_x"] + sin(time_acc * 2.0 + g["phase"]) * 1.65, -LANE_LIMIT + 1.8, LANE_LIMIT - 1.8)
+			g["x"] = clamp(g["base_x"] + sin(time_acc * 2.1 + g["phase"]) * 1.7, -LANE_LIMIT + 1.8, LANE_LIMIT - 1.8)
 			g["node"].position.x = g["x"]
 		if g["bounce"] > 1.0:
 			g["bounce"] = maxf(1.0, g["bounce"] - dt * 2.5)
@@ -1548,11 +2076,12 @@ func update_saws(dt: float) -> void:
 			sw["hit_cd"] -= dt
 		if sw["hit_cd"] <= 0.0 and Vector2(sw["x"] - squad_x, sw["z"] - squad_z).length() < 1.65:
 			sw["hit_cd"] = 0.45
-			var loss = maxi(1, int(ceil(float(squad_count) * 0.2)))
+			var raw_loss = maxi(1, int(ceil(float(squad_count) * 0.22)))
+			var loss = maxi(1, int(ceil(float(raw_loss) * (0.5 if save_data["gear_vest"] > 0 else 1.0))))
 			squad_count = maxi(0, squad_count - loss)
 			play_sfx("gate_bad", 1.25)
 			shake = 7.0
-			spawn_float_3d(Vector3(squad_x, 3.2, squad_z), "🪚 -%d 兵!" % loss, Color(1.0, 0.28, 0.28))
+			spawn_float_3d(Vector3(squad_x, 3.2, squad_z), "🪚 -%d" % loss, Color(1.0, 0.28, 0.28))
 			sync_soldiers()
 			update_inrun_hud()
 			if squad_count <= 0:
@@ -1582,13 +2111,21 @@ func update_enemies(dt: float) -> void:
 
 		var dist_z = squad_z - e["z"]
 		if dist_z > -2.0 and dist_z < 35.0:
-			var dx = squad_x - e["x"]
-			var dz = squad_z - e["z"]
-			var len_d = maxf(0.01, sqrt(dx * dx + dz * dz))
-			e["x"] += (dx / len_d) * e["speed"] * dt
-			e["z"] += (dz / len_d) * e["speed"] * dt
-			var hop = absf(sin(time_acc * 11.0 + e["phase"])) * (0.32 if e["is_boss"] else 0.14)
-			e["node"].position = Vector3(e["x"], hop, e["z"])
+			if e["etype"] == "spitter" and dist_z > 11.0 and dist_z < 26.0:
+				# 远程毒液怪停在中距喷射酸液弹！
+				e["spit_cd"] -= dt
+				if e["spit_cd"] <= 0.0:
+					e["spit_cd"] = 1.65
+					fire_enemy_acid(Vector3(e["x"], 1.2, e["z"] + 0.5), squad_x)
+				e["node"].position = Vector3(e["x"], absf(sin(time_acc * 7.0 + e["phase"])) * 0.08, e["z"])
+			else:
+				var dx = squad_x - e["x"]
+				var dz = squad_z - e["z"]
+				var len_d = maxf(0.01, sqrt(dx * dx + dz * dz))
+				e["x"] += (dx / len_d) * e["speed"] * dt
+				e["z"] += (dz / len_d) * e["speed"] * dt
+				var hop = absf(sin(time_acc * 11.0 + e["phase"])) * (0.32 if e["is_boss"] else 0.14)
+				e["node"].position = Vector3(e["x"], hop, e["z"])
 
 		if e["is_boss"] and state == "boss":
 			boss_hp_bar.value = clampf(float(e["hp"]) / float(e["max_hp"]) * 100.0, 0.0, 100.0)
@@ -1596,12 +2133,23 @@ func update_enemies(dt: float) -> void:
 
 		var hit_r = 2.5 if e["is_boss"] else (1.3 if e["is_heavy"] else 1.15)
 		if Vector2(e["x"] - squad_x, e["z"] - squad_z).length() < hit_r:
+			var vest_mult = 0.5 if save_data["gear_vest"] > 0 else 1.0
 			if e["is_boss"]:
-				squad_count = maxi(0, squad_count - 3)
+				squad_count = maxi(0, squad_count - maxi(1, int(ceil(3.0 * vest_mult))))
 				e["z"] -= 2.2
 				shake = 10.0
+			elif e["etype"] == "bomber":
+				var bl = maxi(1, int(ceil(3.0 * vest_mult)))
+				squad_count = maxi(0, squad_count - bl)
+				play_sfx("explosion", 1.0, -3.0)
+				spawn_sparks(Vector3(e["x"], 1.2, e["z"]), Color(1.0, 0.45, 0.12), 20)
+				spawn_float_3d(Vector3(squad_x, 3.2, squad_z), "💣 -%d" % bl, Color(1.0, 0.42, 0.14))
+				enemies.remove_at(i)
+				e["node"].queue_free()
+				shake = 9.0
 			else:
-				squad_count = maxi(0, squad_count - (2 if e["is_heavy"] else 1))
+				var loss = 2 if e["is_heavy"] else 1
+				squad_count = maxi(0, squad_count - loss)
 				enemies.remove_at(i)
 				e["node"].queue_free()
 				shake = 4.0
@@ -1625,7 +2173,7 @@ func update_coins(dt: float) -> void:
 			c["z"] = lerpf(c["z"], squad_z, dt * 11.0)
 		c["node"].position = Vector3(c["x"], c["y"], c["z"])
 		if d < 1.45:
-			var rev = 1.0 + save_data["rev_lv"] * 0.25
+			var rev = (1.0 + (save_data["rev_lv"] - 1) * 0.2) * (2.0 if ranked_mode else 1.0)
 			run_coins += int(round(12.0 * rev))
 			play_sfx("coin", randf_range(0.95, 1.15), -8.0)
 			c["node"].queue_free()
@@ -1670,31 +2218,38 @@ func _handle_screenshot_capture() -> void:
 		return
 	capture_frames += 1
 	if capture_step == 0 and capture_frames >= 12:
+		# 截第一张：1:1 商业化大厅 UI + 桥面全景
+		get_viewport().get_texture().get_image().save_png(capture_dir.path_join("realwar_v3_home.png"))
+		open_shop_modal()
+		capture_step = 1
+		capture_frames = 0
+	elif capture_step == 1 and capture_frames >= 10:
+		# 截第二张：永久军备商店 (GEAR SHOP)
+		get_viewport().get_texture().get_image().save_png(capture_dir.path_join("realwar_v3_shop.png"))
+		ui_shop.visible = false
 		start_run()
-		squad_count = 12
+		squad_count = 10
 		weapon_tier = 1
 		attach_ally_tank()
 		sync_soldiers()
 		update_inrun_hud()
-		target_x = 0.8
-		capture_step = 1
-		capture_frames = 0
-	elif capture_step == 1 and capture_frames >= 115:
-		get_viewport().get_texture().get_image().save_png(capture_dir.path_join("realwar_v2_tank_combat.png"))
-		# 触发空袭 + 黄金觉醒截第二张高潮画面
-		is_golden = true
-		weapon_tier = 2
-		squad_count = 18
-		sync_soldiers(true)
-		airstrike_charge = 100.0
-		execute_airstrike()
+		# 在前方生成自爆怪、毒液怪、重装盾兵与酸液弹，展示新怪物与局内极简 HUD
+		spawn_enemy(-1.8, -44.0, 80, "bomber")
+		spawn_enemy(2.0, -48.0, 75, "spitter")
+		spawn_enemy(0.0, -46.0, 160, "heavy")
+		fire_enemy_acid(Vector3(2.0, 1.2, -46.0), 0.2)
+		target_x = 0.6
 		capture_step = 2
 		capture_frames = 0
-	elif capture_step == 2 and capture_frames >= 18:
-		get_viewport().get_texture().get_image().save_png(capture_dir.path_join("realwar_v2_airstrike.png"))
+	elif capture_step == 2 and capture_frames >= 125:
+		# 截第三张：激战画面（自爆怪 + 毒液怪酸液弹 + 装甲坦克 + 极简进度条 HUD）
+		get_viewport().get_texture().get_image().save_png(capture_dir.path_join("realwar_v3_combat.png"))
 		get_tree().quit()
 
 
+# ==============================================================================
+# 商业广告 / 钻石 / 排位 / 每日奖励 / 结算回调
+# ==============================================================================
 func open_ad_modal(cb: Callable) -> void:
 	ad_active = true
 	ad_timer = 3.0
@@ -1710,40 +2265,90 @@ func _on_ad_claim_pressed() -> void:
 		ad_callback.call()
 
 
-func _on_ad_starter_pressed() -> void:
+func _on_ad_coins_pressed() -> void:
 	open_ad_modal(func():
-		starter_boost = true
-		prepare_stage()
-		start_run()
-		show_toast("🚜 满配空投：重装坦克 + 黄金觉醒战士！")
+		save_data["coins"] += 600
+		persist_save()
+		play_sfx("win")
+		update_home_ui()
+		show_toast("🪙 广告奖励到账：+600 金币！")
 	)
+
+
+func _on_ad_gems_pressed() -> void:
+	open_ad_modal(func():
+		save_data["gems"] += 3
+		persist_save()
+		play_sfx("weapon_unlock")
+		update_home_ui()
+		show_toast("💎 广告奖励到账：+3 钻石！")
+	)
+
+
+func _on_add_soldier_pressed() -> void:
+	if save_data["gems"] >= 1:
+		save_data["gems"] -= 1
+		extra_run_soldiers += 5
+		persist_save()
+		play_sfx("gate_good")
+		prepare_stage()
+		show_toast("🪖 本局出击兵力 +5（1 RUN ONLY）！")
+	else:
+		open_ad_modal(func():
+			extra_run_soldiers += 5
+			play_sfx("gate_good")
+			prepare_stage()
+			show_toast("🪖 广告支援：本局出击兵力 +5！")
+		)
+
+
+func _on_ranked_toggled() -> void:
+	ranked_mode = not ranked_mode
+	play_sfx("gate_tick", 1.2 if ranked_mode else 0.85)
+	prepare_stage()
+	show_toast("★ RANKED 排位高难模式开启（收益×2 + 过关送钻石）！" if ranked_mode else "已切换回普通模式")
+
+
+func _on_daily_claim_pressed() -> void:
+	if daily_cd_sec > 0.0 or save_data["daily_claimed"] > 0:
+		return
+	save_data["coins"] += 600
+	save_data["gems"] += 1
+	save_data["daily_claimed"] = 1
+	daily_cd_sec = 51184.0
+	persist_save()
+	play_sfx("win")
+	update_home_ui()
+	show_toast("🎁 每日奖励已领取：+600 🪙  +1 💎！")
 
 
 func end_run(won: bool) -> void:
 	state = "ended"
 	last_won = won
 	boss_bar_panel.visible = false
-	var bonus = int(round((120.0 + save_data["stage"] * 45.0) * (1.0 + save_data["rev_lv"] * 0.25))) if won else 0
+	var rev = (1.0 + (save_data["rev_lv"] - 1) * 0.2) * (2.0 if ranked_mode else 1.0)
+	var bonus = int(round((140.0 + save_data["stage"] * 50.0) * rev)) if won else 0
 	last_reward = run_coins + bonus
 	save_data["coins"] += last_reward
 	if won:
 		save_data["stage"] += 1
+		if ranked_mode:
+			save_data["gems"] += 1
 		play_sfx("win")
 	else:
 		play_sfx("gate_bad")
 	persist_save()
 
-	lbl_res_title.text = "🏆 大获全胜！" if won else "💀 全军覆没"
-	lbl_res_sub.text = ("轰爆【%s】，即将进入第 %d 关！" % [cur_biome["boss_name"], save_data["stage"]]) if won else "升级射速与伤害，或看广告空投坦克+黄金战士复活！"
-	lbl_res_stats.text = "消灭敌军: %d   |   本关金币: +%d 🪙" % [run_kills, last_reward]
+	lbl_res_title.text = "🏆 LEVEL CLEAR!" if won else "💀 DEFEATED"
+	lbl_res_sub.text = ("轰爆【%s】%s！" % [cur_biome["boss_name"], " · 排位奖励 +1💎" if ranked_mode else ""]) if won else "关卡火力凶猛！看广告空投坦克+20黄金战士直接反杀！"
+	lbl_res_stats.text = "击杀: %d   |   金币: +%d 🪙" % [run_kills, last_reward]
 	btn_res_ad.text = "🎬 看广告金币 ×3" if won else "🎬 看广告空投坦克+20兵复活"
-	btn_res_next.text = ("进入第 %d 关 ▶" % save_data["stage"]) if won else "返回升级大厅"
+	btn_res_next.text = ("进入 Level %d ▶" % save_data["stage"]) if won else "返回升级大厅"
 	ui_result.visible = true
 
 
 func _on_res_next_pressed() -> void:
 	ui_result.visible = false
-	starter_boost = false
 	state = "home"
 	ui_home.visible = true
 	ui_inrun.visible = false
@@ -1757,7 +2362,6 @@ func _on_res_ad_pressed() -> void:
 			save_data["coins"] += last_reward * 2
 			persist_save()
 			play_sfx("win")
-			starter_boost = false
 			state = "home"
 			ui_home.visible = true
 			ui_inrun.visible = false

@@ -407,6 +407,40 @@ def build_boss_eye():
     export_glb("boss_eye.glb")
 
 
+def build_enemy_bomber():
+    """橙红自爆巨胖丧尸（圆滚滚发光毒囊巨腹，靠近引爆，优先集火可炸伤周围敌军！）"""
+    clear_scene()
+    m_body = make_mat("BomberBody", (0.86, 0.28, 0.14), roughness=0.5)
+    m_sac = make_mat("BomberSac", (1.0, 0.72, 0.12), emit=(1.0, 0.55, 0.08), emit_strength=2.2)
+    m_dark = make_mat("BomberDark", (0.22, 0.10, 0.08), roughness=0.6)
+
+    add_box("Leg_L", (0.28, 0.30, 0.44), (-0.28, 0, 0.22), mat=m_dark, bevel=0.04)
+    add_box("Leg_R", (0.28, 0.30, 0.44), (0.28, 0, 0.22), mat=m_dark, bevel=0.04)
+    # 巨型发光自爆肚囊
+    add_sphere("Belly", 0.72, (0, -0.08, 0.98), scale=(1.05, 1.0, 0.92), mat=m_sac)
+    add_sphere("Back", 0.62, (0, 0.16, 1.05), scale=(1.02, 0.85, 0.95), mat=m_body)
+    add_sphere("Head", 0.28, (0, -0.18, 1.62), mat=m_body)
+    add_box("Arm_L", (0.22, 0.48, 0.22), (-0.64, -0.22, 1.08), mat=m_body, bevel=0.04)
+    add_box("Arm_R", (0.22, 0.48, 0.22), (0.64, -0.22, 1.08), mat=m_body, bevel=0.04)
+    export_glb("enemy_bomber.glb")
+
+
+def build_enemy_spitter():
+    """幽绿远程毒液喷吐怪（远距离发射毒液球逼迫左右走位闪避！）"""
+    clear_scene()
+    m_green = make_mat("SpitGreen", (0.16, 0.78, 0.32), roughness=0.45)
+    m_acid = make_mat("SpitAcid", (0.52, 1.0, 0.18), emit=(0.45, 1.0, 0.15), emit_strength=2.4)
+    m_dark = make_mat("SpitDark", (0.10, 0.26, 0.14), roughness=0.55)
+
+    add_box("Leg_L", (0.18, 0.22, 0.48), (-0.18, 0, 0.24), mat=m_dark, bevel=0.03)
+    add_box("Leg_R", (0.18, 0.22, 0.48), (0.18, 0, 0.24), mat=m_dark, bevel=0.03)
+    add_box("Torso", (0.52, 0.34, 0.62), (0, 0, 0.82), mat=m_green, bevel=0.05)
+    add_sphere("AcidBack", 0.34, (0, 0.24, 0.98), mat=m_acid)
+    add_sphere("Head", 0.30, (0, -0.06, 1.38), mat=m_green)
+    add_sphere("Mouth", 0.16, (0, -0.32, 1.32), mat=m_acid)
+    export_glb("enemy_spitter.glb")
+
+
 if __name__ == "__main__":
     build_soldier("soldier_blue.glb", golden=False)
     build_soldier("soldier_gold.glb", golden=True)
@@ -420,4 +454,6 @@ if __name__ == "__main__":
     build_explosive_barrel()
     build_enemy_heavy()
     build_boss_eye()
-    print("ALL 12 BLENDER CARTOON GLB MODELS GENERATED SUCCESSFULLY!")
+    build_enemy_bomber()
+    build_enemy_spitter()
+    print("ALL 14 BLENDER CARTOON GLB MODELS GENERATED SUCCESSFULLY!")
