@@ -313,6 +313,100 @@ def build_boss_titan():
     export_glb("boss_titan.glb")
 
 
+def build_tank_ally():
+    """重装蓝灰支援装甲坦克（召唤后伴随军团推进并轰射重型爆破炮弹！）"""
+    clear_scene()
+    m_hull = make_mat("TankHull", (0.16, 0.48, 0.88), metallic=0.35, roughness=0.4)
+    m_dark = make_mat("TankDark", (0.14, 0.17, 0.22), metallic=0.6, roughness=0.45)
+    m_steel = make_mat("TankSteel", (0.58, 0.65, 0.74), metallic=0.75, roughness=0.28)
+    m_glow = make_mat("TankGlow", (0.2, 0.95, 1.0), emit=(0.2, 0.95, 1.0), emit_strength=2.2)
+
+    # 左右履带
+    add_box("Track_L", (0.42, 2.35, 0.56), (-0.86, 0, 0.28), mat=m_dark, bevel=0.08)
+    add_box("Track_R", (0.42, 2.35, 0.56), (0.86, 0, 0.28), mat=m_dark, bevel=0.08)
+    # 车体主装甲
+    add_box("Hull", (1.42, 2.15, 0.58), (0, 0, 0.62), mat=m_hull, bevel=0.07)
+    add_box("FrontPlate", (1.32, 0.45, 0.36), (0, 1.05, 0.54), rot=(0.45, 0, 0), mat=m_steel, bevel=0.04)
+    # 炮塔 + 粗长主炮管（朝 +Y 前方）
+    add_box("Turret", (1.06, 1.18, 0.52), (0, -0.05, 1.14), mat=m_hull, bevel=0.08)
+    add_cyl("Cannon", 0.14, 1.95, (0, 1.35, 1.18), rot=(math.pi / 2, 0, 0), verts=14, mat=m_steel)
+    add_cyl("MuzzleBrake", 0.20, 0.28, (0, 2.32, 1.18), rot=(math.pi / 2, 0, 0), verts=14, mat=m_dark)
+    add_box("Optics", (0.48, 0.18, 0.16), (0, 0.52, 1.44), mat=m_glow, bevel=0.03)
+    export_glb("tank_ally.glb")
+
+
+def build_saw_blade():
+    """左右横扫跑道的巨型旋转金属大锯片机关"""
+    clear_scene()
+    m_steel = make_mat("SawSteel", (0.78, 0.82, 0.88), metallic=0.88, roughness=0.2)
+    m_red = make_mat("SawHub", (0.92, 0.16, 0.18), metallic=0.4, roughness=0.35)
+    m_warn = make_mat("SawWarn", (1.0, 0.78, 0.12), roughness=0.4)
+
+    add_cyl("SawDisc", 1.25, 0.12, (0, 0, 0.55), verts=24, mat=m_steel)
+    add_cyl("SawHub", 0.38, 0.26, (0, 0, 0.55), verts=16, mat=m_red)
+    add_cyl("SawPost", 0.18, 0.6, (0, 0, 0.25), verts=12, mat=m_warn)
+    # 12 颗锐利锯齿
+    for i in range(12):
+        a = (i * math.pi * 2) / 12.0
+        add_box(f"Tooth_{i}", (0.34, 0.22, 0.11), (math.cos(a) * 1.32, math.sin(a) * 1.32, 0.55), rot=(0, 0, a + 0.35), mat=m_steel, bevel=0.015)
+    export_glb("saw_blade.glb")
+
+
+def build_explosive_barrel():
+    """高辨识度红黄爆炸油桶"""
+    clear_scene()
+    m_red = make_mat("BarrelRed", (0.90, 0.14, 0.16), metallic=0.35, roughness=0.36)
+    m_yel = make_mat("BarrelYel", (1.0, 0.80, 0.12), roughness=0.4)
+    m_dark = make_mat("BarrelRim", (0.20, 0.22, 0.26), metallic=0.75, roughness=0.3)
+
+    add_cyl("Body", 0.66, 1.56, (0, 0, 0.78), verts=20, mat=m_red)
+    add_cyl("Band", 0.68, 0.34, (0, 0, 0.78), verts=20, mat=m_yel)
+    for rz in [0.08, 0.52, 1.04, 1.48]:
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.67, minor_radius=0.045, major_segments=20, minor_segments=8, location=(0, 0, rz))
+        assign_mat(bpy.context.active_object, m_dark)
+    export_glb("explosive_barrel.glb")
+
+
+def build_enemy_heavy():
+    """紫色重装防爆盾兵（高血量、举钢盾冲锋，打爆掉大把金币）"""
+    clear_scene()
+    m_purp = make_mat("HeavyPurp", (0.58, 0.18, 0.82), roughness=0.42)
+    m_dark = make_mat("HeavyDark", (0.16, 0.14, 0.22), metallic=0.55, roughness=0.4)
+    m_shield = make_mat("HeavyShield", (0.32, 0.36, 0.44), metallic=0.82, roughness=0.25)
+    m_eye = make_mat("HeavyEye", (1.0, 0.35, 0.15), emit=(1.0, 0.3, 0.1), emit_strength=2.5)
+
+    add_box("Leg_L", (0.28, 0.30, 0.56), (-0.24, 0, 0.28), mat=m_dark, bevel=0.04)
+    add_box("Leg_R", (0.28, 0.30, 0.56), (0.24, 0, 0.28), mat=m_dark, bevel=0.04)
+    add_box("Torso", (0.86, 0.54, 0.78), (0, 0, 0.96), mat=m_purp, bevel=0.07)
+    add_sphere("Head", 0.34, (0, -0.02, 1.62), mat=m_dark)
+    add_box("Visor", (0.44, 0.12, 0.12), (0, -0.32, 1.64), mat=m_eye, bevel=0.02)
+    # 前方巨型防爆钢盾（朝 -Y 迎向玩家）
+    add_box("Shield", (0.98, 0.14, 1.32), (0, -0.56, 0.88), mat=m_shield, bevel=0.04)
+    add_box("ShieldTrim", (0.64, 0.17, 0.22), (0, -0.58, 1.18), mat=m_eye, bevel=0.02)
+    export_glb("enemy_heavy.glb")
+
+
+def build_boss_eye():
+    """原版第 2 种经典关底 Boss：巨型悬浮猩红触手独眼怪"""
+    clear_scene()
+    m_white = make_mat("EyeWhite", (0.96, 0.96, 0.98), roughness=0.35)
+    m_red = make_mat("EyeRed", (0.88, 0.12, 0.18), roughness=0.4)
+    m_iris = make_mat("EyeIris", (1.0, 0.22, 0.10), emit=(1.0, 0.18, 0.08), emit_strength=3.0)
+    m_pupil = make_mat("EyePupil", (0.06, 0.05, 0.08), roughness=0.2)
+
+    add_sphere("MainEye", 1.55, (0, 0, 2.55), segs=24, mat=m_white)
+    add_sphere("Iris", 0.78, (0, -1.18, 2.55), scale=(1.0, 0.55, 1.0), mat=m_iris)
+    add_sphere("Pupil", 0.36, (0, -1.52, 2.55), scale=(1.0, 0.45, 1.0), mat=m_pupil)
+    # 6 条环绕触手
+    for i in range(6):
+        a = (i * math.pi * 2) / 6.0
+        tx = math.cos(a) * 1.45
+        ty = math.sin(a) * 1.15
+        add_cyl(f"TentacleA_{i}", 0.24, 1.5, (tx, ty, 1.55), rot=(0.35 * math.sin(a), -0.35 * math.cos(a), 0), verts=12, mat=m_red)
+        add_cyl(f"TentacleB_{i}", 0.16, 1.2, (tx * 1.25, ty * 1.25, 0.65), rot=(-0.25 * math.sin(a), 0.25 * math.cos(a), 0), verts=10, mat=m_red)
+    export_glb("boss_eye.glb")
+
+
 if __name__ == "__main__":
     build_soldier("soldier_blue.glb", golden=False)
     build_soldier("soldier_gold.glb", golden=True)
@@ -321,4 +415,9 @@ if __name__ == "__main__":
     build_gold_coin()
     build_gatling()
     build_boss_titan()
-    print("ALL 7 BLENDER CARTOON GLB MODELS GENERATED SUCCESSFULLY!")
+    build_tank_ally()
+    build_saw_blade()
+    build_explosive_barrel()
+    build_enemy_heavy()
+    build_boss_eye()
+    print("ALL 12 BLENDER CARTOON GLB MODELS GENERATED SUCCESSFULLY!")
