@@ -436,7 +436,7 @@ func build_ui() -> void:
 	level_plaque.size = Vector2(206, 52)
 	var lp_sb = _cartoon_box(Color(0.11, 0.26, 0.17), Color(0.96, 0.78, 0.24), 8, 4, 4, 14, 4)
 	level_plaque.add_theme_stylebox_override("panel", lp_sb)
-	lbl_level_banner = _outline_lbl("Level 1", 28, Color(1, 1, 1), 6)
+	lbl_level_banner = _outline_lbl("第 1 关", 28, Color(1, 1, 1), 6)
 	level_plaque.add_child(lbl_level_banner)
 	level_holder.add_child(level_plaque)
 
@@ -524,21 +524,21 @@ func build_ui() -> void:
 	_style_btn(btn_shop, Color(0.88, 0.24, 0.22), 14, 3, 4)
 	btn_shop.pressed.connect(open_shop_modal)
 	shop_box.add_child(btn_shop)
-	shop_box.add_child(_outline_lbl("SHOP", 16, Color(1, 1, 1), 5))
+	shop_box.add_child(_outline_lbl("商店", 16, Color(1, 1, 1), 5))
 	left_col.add_child(shop_box)
 
-	# ── 4. 大厅中上方：半透明操作引导胶囊 PRESS [←] [→] OR DRAG 🖱 ──
+	# ── 4. 大厅中上方：半透明操作引导胶囊 按 [←] [→] 或拖动 🖱 ──
 	var hint_pill = PanelContainer.new()
 	hint_pill.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	hint_pill.offset_left = -205
-	hint_pill.offset_right = 205
+	hint_pill.offset_left = -190
+	hint_pill.offset_right = 190
 	hint_pill.offset_top = 80
 	hint_pill.offset_bottom = 128
 	hint_pill.add_theme_stylebox_override("panel", _cartoon_box(Color(0.06, 0.10, 0.16, 0.62), Color(1, 1, 1, 0.15), 16, 1, 0, 14, 6))
 	var h_row = HBoxContainer.new()
 	h_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	h_row.add_theme_constant_override("separation", 8)
-	h_row.add_child(_outline_lbl("PRESS", 18, Color(1, 1, 1), 4))
+	h_row.add_child(_outline_lbl("按", 18, Color(1, 1, 1), 4))
 	for ktxt in ["←", "→"]:
 		var keycap = PanelContainer.new()
 		keycap.custom_minimum_size = Vector2(34, 32)
@@ -551,11 +551,11 @@ func build_ui() -> void:
 		kl.add_theme_color_override("font_color", Color(0.08, 0.10, 0.14))
 		keycap.add_child(kl)
 		h_row.add_child(keycap)
-	h_row.add_child(_outline_lbl("OR DRAG  🖱", 18, Color(1, 1, 1), 4))
+	h_row.add_child(_outline_lbl("或拖动  🖱", 18, Color(1, 1, 1), 4))
 	hint_pill.add_child(h_row)
 	ui_home.add_child(hint_pill)
 
-	# ── 5. 右侧功能列：ADD SOLDIER (1 RUN ONLY) + RANKED 排位徽章 ──
+	# ── 5. 右侧功能列：增援士兵 (仅限本局) + 排位赛徽章 ──
 	var right_col = VBoxContainer.new()
 	right_col.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	right_col.offset_left = -126
@@ -572,7 +572,7 @@ func build_ui() -> void:
 	av_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	av_box.add_theme_constant_override("separation", 3)
 	av_box.add_child(_outline_lbl("🪖", 34, Color(1, 1, 1), 3))
-	lbl_add_soldier_info = _outline_lbl("ADD SOLDIER", 11, Color(0.96, 0.98, 1.0), 4)
+	lbl_add_soldier_info = _outline_lbl("增援士兵", 13, Color(0.96, 0.98, 1.0), 4)
 	btn_add_soldier_act = Button.new()
 	btn_add_soldier_act.custom_minimum_size = Vector2(88, 34)
 	btn_add_soldier_act.add_theme_font_size_override("font_size", 14)
@@ -585,7 +585,7 @@ func build_ui() -> void:
 	add_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_wrap.add_theme_constant_override("separation", 2)
 	add_wrap.add_child(add_card)
-	add_wrap.add_child(_outline_lbl("1 RUN ONLY", 11, Color(1, 1, 1), 4))
+	add_wrap.add_child(_outline_lbl("仅限本局", 12, Color(1, 1, 1), 4))
 	right_col.add_child(add_wrap)
 
 	var rank_wrap = VBoxContainer.new()
@@ -597,25 +597,25 @@ func build_ui() -> void:
 	btn_ranked.add_theme_font_size_override("font_size", 34)
 	_style_btn(btn_ranked, Color(0.96, 0.76, 0.14), 34, 3, 4)
 	btn_ranked.pressed.connect(_on_ranked_toggled)
-	lbl_ranked_tag = _outline_lbl("RANKED", 14, Color(1, 1, 1), 5)
+	lbl_ranked_tag = _outline_lbl("排位赛", 15, Color(1, 1, 1), 5)
 	rank_wrap.add_child(btn_ranked)
 	rank_wrap.add_child(lbl_ranked_tag)
 	right_col.add_child(rank_wrap)
 
-	# ── 6. 底部左侧：Watch AD +600 🪙 激励广告金币按钮 ──
+	# ── 6. 底部左侧：看广告 +600 🪙 激励广告金币按钮 ──
 	var btn_watch_ad = Button.new()
 	btn_watch_ad.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	btn_watch_ad.offset_left = 155
 	btn_watch_ad.offset_right = 295
 	btn_watch_ad.offset_top = -104
 	btn_watch_ad.offset_bottom = -20
-	btn_watch_ad.text = "🎬 Watch AD\n+600 🪙"
+	btn_watch_ad.text = "🎬 看广告\n+600 🪙"
 	btn_watch_ad.add_theme_font_size_override("font_size", 16)
 	_style_btn(btn_watch_ad, Color(0.94, 0.68, 0.14), 16, 3, 4)
 	btn_watch_ad.pressed.connect(_on_ad_coins_pressed)
 	ui_home.add_child(btn_watch_ad)
 
-	# ── 7. 底部居中：3 张 1:1 垂直升级卡（FIRE RATE / DAMAGE / REVENUE，带 5 格进度点与右上角等级徽章） ──
+	# ── 7. 底部居中：3 张 1:1 垂直升级卡（射速 / 伤害 / 收益，带 5 格进度点与右上角等级徽章） ──
 	var cards_row = HBoxContainer.new()
 	cards_row.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	cards_row.offset_left = -225
@@ -626,11 +626,11 @@ func build_ui() -> void:
 	cards_row.add_theme_constant_override("separation", 18)
 	ui_home.add_child(cards_row)
 
-	cards_row.add_child(_build_upgrade_card("rate_lv", "FIRE RATE", "⚡⚡⚡", Color(0.20, 0.42, 0.28), Color(0.46, 0.66, 0.46), Color(0.32, 0.88, 0.36), Color(0.38, 0.62, 0.38)))
-	cards_row.add_child(_build_upgrade_card("dmg_lv", "DAMAGE", "🔫", Color(0.68, 0.20, 0.24), Color(0.32, 0.50, 0.68), Color(0.18, 0.72, 1.0), Color(0.14, 0.62, 0.94)))
-	cards_row.add_child(_build_upgrade_card("rev_lv", "REVENUE", "🪙", Color(0.78, 0.56, 0.12), Color(0.92, 0.72, 0.18), Color(1.0, 0.90, 0.20), Color(0.94, 0.80, 0.16)))
+	cards_row.add_child(_build_upgrade_card("rate_lv", "射速", "⚡⚡⚡", Color(0.20, 0.42, 0.28), Color(0.46, 0.66, 0.46), Color(0.32, 0.88, 0.36), Color(0.38, 0.62, 0.38)))
+	cards_row.add_child(_build_upgrade_card("dmg_lv", "伤害", "🔫", Color(0.68, 0.20, 0.24), Color(0.32, 0.50, 0.68), Color(0.18, 0.72, 1.0), Color(0.14, 0.62, 0.94)))
+	cards_row.add_child(_build_upgrade_card("rev_lv", "收益", "🪙", Color(0.78, 0.56, 0.12), Color(0.92, 0.72, 0.18), Color(1.0, 0.90, 0.20), Color(0.94, 0.80, 0.16)))
 
-	# ── 8. 底部右侧：DAILY REWARD 每日奖励卡片 ──
+	# ── 8. 底部右侧：每日奖励卡片 ──
 	var daily_card = PanelContainer.new()
 	daily_card.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	daily_card.offset_left = -305
@@ -644,10 +644,10 @@ func build_ui() -> void:
 	d_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	d_left.alignment = BoxContainer.ALIGNMENT_CENTER
 	d_left.add_theme_constant_override("separation", 2)
-	d_left.add_child(_outline_lbl("DAILY REWARD", 13, Color(1, 0.94, 0.80), 4))
-	lbl_daily_timer = _outline_lbl("READY!", 20, Color(1, 1, 1), 5)
+	d_left.add_child(_outline_lbl("每日奖励", 14, Color(1, 0.94, 0.80), 4))
+	lbl_daily_timer = _outline_lbl("可领取!", 20, Color(1, 1, 1), 5)
 	btn_daily_claim = Button.new()
-	btn_daily_claim.text = "CLAIM"
+	btn_daily_claim.text = "立即领取"
 	btn_daily_claim.custom_minimum_size = Vector2(96, 26)
 	btn_daily_claim.add_theme_font_size_override("font_size", 13)
 	_style_btn(btn_daily_claim, Color(0.28, 0.72, 0.98), 7, 2, 2)
@@ -767,7 +767,7 @@ func build_ui() -> void:
 	var sv = VBoxContainer.new()
 	sv.add_theme_constant_override("separation", 12)
 	var s_head = HBoxContainer.new()
-	var s_title = _outline_lbl("🏪 永久军备商店 (GEAR SHOP)", 24, Color(1.0, 0.88, 0.25), 6)
+	var s_title = _outline_lbl("🏪 永久军备商店", 24, Color(1.0, 0.88, 0.25), 6)
 	s_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var btn_shop_close = Button.new()
 	btn_shop_close.text = "✕"
@@ -828,7 +828,7 @@ func build_ui() -> void:
 	var set_v = VBoxContainer.new()
 	set_v.alignment = BoxContainer.ALIGNMENT_CENTER
 	set_v.add_theme_constant_override("separation", 14)
-	set_v.add_child(_outline_lbl("⚙ SETTINGS", 24, Color(1, 1, 1), 5))
+	set_v.add_child(_outline_lbl("⚙ 游戏设置", 24, Color(1, 1, 1), 5))
 	btn_settings_mute = Button.new()
 	btn_settings_mute.text = "🔊 音效：开启"
 	btn_settings_mute.custom_minimum_size = Vector2(0, 48)
@@ -857,7 +857,7 @@ func build_ui() -> void:
 	var rv = VBoxContainer.new()
 	rv.alignment = BoxContainer.ALIGNMENT_CENTER
 	rv.add_theme_constant_override("separation", 12)
-	lbl_res_title = _outline_lbl("VICTORY!", 34, Color(1.0, 0.90, 0.25), 7)
+	lbl_res_title = _outline_lbl("关卡胜利！", 34, Color(1.0, 0.90, 0.25), 7)
 	lbl_res_sub = _outline_lbl("", 15, Color(0.92, 0.96, 1.0), 4)
 	lbl_res_stats = _outline_lbl("", 18, Color(1.0, 0.90, 0.35), 5)
 	btn_res_ad = Button.new()
@@ -886,7 +886,7 @@ func build_ui() -> void:
 	var av = VBoxContainer.new()
 	av.alignment = BoxContainer.ALIGNMENT_CENTER
 	av.add_theme_constant_override("separation", 12)
-	av.add_child(_outline_lbl("🎬 REWARDED AD (演示)", 22, Color(1, 1, 1), 5))
+	av.add_child(_outline_lbl("🎬 激励广告（演示）", 22, Color(1, 1, 1), 5))
 	lbl_ad_cd = _outline_lbl("3", 44, Color(0.35, 0.96, 0.68), 6)
 	ad_bar = ProgressBar.new()
 	ad_bar.custom_minimum_size = Vector2(0, 14)
@@ -1001,7 +1001,7 @@ func get_upg_cost(key: String) -> int:
 func buy_upgrade(key: String) -> void:
 	var cost = get_upg_cost(key)
 	if save_data["coins"] < cost:
-		show_toast("🪙 金币不足！点击左下角 Watch AD 免费领 +600！")
+		show_toast("🪙 金币不足！点击左下角看广告免费领 +600！")
 		play_sfx("gate_bad")
 		return
 	save_data["coins"] -= cost
@@ -1059,14 +1059,14 @@ func buy_shop_item(item: Dictionary, use_gems: bool) -> void:
 func update_home_ui() -> void:
 	lbl_coins.text = str(save_data["coins"] + run_coins)
 	lbl_gems.text = str(save_data["gems"])
-	lbl_level_banner.text = ("Level %d ★" % save_data["stage"]) if ranked_mode else ("Level %d" % save_data["stage"])
+	lbl_level_banner.text = ("第 %d 关 ★" % save_data["stage"]) if ranked_mode else ("第 %d 关" % save_data["stage"])
 
 	for k in ["rate_lv", "dmg_lv", "rev_lv"]:
 		var card: Dictionary = upg_cards[k]
 		var lv: int = save_data[k]
 		var cost = get_upg_cost(k)
 		card["lv_lbl"].text = str(lv)
-		card["btn"].text = "UPGRADE\n🪙 %d" % cost
+		card["btn"].text = "升级\n🪙 %d" % cost
 		card["btn"].disabled = save_data["coins"] < cost
 		if k == "rev_lv":
 			card["sub_val"].text = "x%.1f" % (1.0 + (lv - 1) * 0.2)
@@ -1079,15 +1079,15 @@ func update_home_ui() -> void:
 	if save_data["gems"] >= 1:
 		btn_add_soldier_act.text = "💎 1"
 	else:
-		btn_add_soldier_act.text = "🎬 AD"
-	lbl_add_soldier_info.text = ("+%d READY" % extra_run_soldiers) if extra_run_soldiers > 0 else "ADD SOLDIER"
+		btn_add_soldier_act.text = "🎬 看广告"
+	lbl_add_soldier_info.text = ("+%d 已就绪" % extra_run_soldiers) if extra_run_soldiers > 0 else "增援士兵"
 
-	lbl_ranked_tag.text = "RANKED 2x" if ranked_mode else "RANKED"
+	lbl_ranked_tag.text = "排位 2倍" if ranked_mode else "排位赛"
 	lbl_ranked_tag.add_theme_color_override("font_color", Color(1.0, 0.88, 0.22) if ranked_mode else Color(1, 1, 1))
 
 	if daily_cd_sec <= 0.0 and save_data["daily_claimed"] == 0:
-		lbl_daily_timer.text = "READY!"
-		btn_daily_claim.text = "CLAIM"
+		lbl_daily_timer.text = "可领取!"
+		btn_daily_claim.text = "立即领取"
 		btn_daily_claim.disabled = false
 	else:
 		var rem = maxi(1, int(ceil(daily_cd_sec)))
@@ -1095,7 +1095,7 @@ func update_home_ui() -> void:
 		var mm = (rem % 3600) / 60
 		var ss = rem % 60
 		lbl_daily_timer.text = "%02d:%02d:%02d" % [hh, mm, ss]
-		btn_daily_claim.text = "CLAIMED"
+		btn_daily_claim.text = "已领取"
 		btn_daily_claim.disabled = true
 
 
@@ -1412,7 +1412,7 @@ func refresh_gate_visual(g: Dictionary) -> void:
 	if g["type"] == "mystery":
 		g["pillar_mat"].albedo_color = Color(1.0, 0.76, 0.12)
 		g["pane_mat"].albedo_color = Color(1.0, 0.78, 0.14, 0.58)
-		g["lbl"].text = "?\nMYSTERY"
+		g["lbl"].text = "?\n神秘盲盒"
 		return
 	var good: bool = (g["val"] >= 2) if g["type"] == "mul" else (g["val"] >= 0)
 	if good:
@@ -1425,8 +1425,8 @@ func refresh_gate_visual(g: Dictionary) -> void:
 	var v: int = g["val"]
 	match g["type"]:
 		"mul": g["lbl"].text = "×%d" % v
-		"rate": g["lbl"].text = "RATE\n+%d%%" % v if v >= 0 else "RATE\n%d%%" % v
-		"dmg": g["lbl"].text = "DMG\n+%d%%" % v if v >= 0 else "DMG\n%d%%" % v
+		"rate": g["lbl"].text = "射速\n+%d%%" % v if v >= 0 else "射速\n%d%%" % v
+		"dmg": g["lbl"].text = "伤害\n+%d%%" % v if v >= 0 else "伤害\n%d%%" % v
 		_: g["lbl"].text = "+%d" % v if v >= 0 else "%d" % v
 
 
@@ -1872,7 +1872,7 @@ func update_bullets(dt: float) -> void:
 				if absf(b["z"] - e["z"]) < rad and absf(b["x"] - e["x"]) < rad:
 					hit = true
 					if b["crit"] and randf() < 0.25:
-						spawn_float_3d(Vector3(e["x"], 2.2, e["z"]), "CRIT!", Color(1.0, 0.92, 0.20))
+						spawn_float_3d(Vector3(e["x"], 2.2, e["z"]), "暴击!", Color(1.0, 0.92, 0.20))
 					if b["splash"] > 0.0:
 						play_sfx("explosion", 1.1, -4.0)
 						spawn_sparks(Vector3(b["x"], 1.2, b["z"]), Color(1.0, 0.45, 0.12), 16)
@@ -1974,7 +1974,7 @@ func damage_enemy(e: Dictionary, dmg: float) -> void:
 		run_kills += 1
 		combo_count += 1
 		combo_timer = 2.6
-		lbl_combo.text = "🔥 COMBO x%d" % combo_count
+		lbl_combo.text = "🔥 连击 x%d" % combo_count
 		lbl_combo.visible = combo_count >= 3
 		airstrike_charge = minf(100.0, airstrike_charge + (18.0 if e["is_heavy"] else 5.5))
 
@@ -2292,7 +2292,7 @@ func _on_add_soldier_pressed() -> void:
 		persist_save()
 		play_sfx("gate_good")
 		prepare_stage()
-		show_toast("🪖 本局出击兵力 +5（1 RUN ONLY）！")
+		show_toast("🪖 本局出击兵力 +5（仅限本局）！")
 	else:
 		open_ad_modal(func():
 			extra_run_soldiers += 5
@@ -2306,7 +2306,7 @@ func _on_ranked_toggled() -> void:
 	ranked_mode = not ranked_mode
 	play_sfx("gate_tick", 1.2 if ranked_mode else 0.85)
 	prepare_stage()
-	show_toast("★ RANKED 排位高难模式开启（收益×2 + 过关送钻石）！" if ranked_mode else "已切换回普通模式")
+	show_toast("★ 排位高难模式开启（收益×2 + 过关送钻石）！" if ranked_mode else "已切换回普通模式")
 
 
 func _on_daily_claim_pressed() -> void:
@@ -2339,11 +2339,11 @@ func end_run(won: bool) -> void:
 		play_sfx("gate_bad")
 	persist_save()
 
-	lbl_res_title.text = "🏆 LEVEL CLEAR!" if won else "💀 DEFEATED"
+	lbl_res_title.text = "🏆 关卡胜利！" if won else "💀 挑战失败"
 	lbl_res_sub.text = ("轰爆【%s】%s！" % [cur_biome["boss_name"], " · 排位奖励 +1💎" if ranked_mode else ""]) if won else "关卡火力凶猛！看广告空投坦克+20黄金战士直接反杀！"
 	lbl_res_stats.text = "击杀: %d   |   金币: +%d 🪙" % [run_kills, last_reward]
 	btn_res_ad.text = "🎬 看广告金币 ×3" if won else "🎬 看广告空投坦克+20兵复活"
-	btn_res_next.text = ("进入 Level %d ▶" % save_data["stage"]) if won else "返回升级大厅"
+	btn_res_next.text = ("进入第 %d 关 ▶" % save_data["stage"]) if won else "返回升级大厅"
 	ui_result.visible = true
 
 
