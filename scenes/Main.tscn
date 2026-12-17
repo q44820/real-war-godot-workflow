@@ -1,0 +1,62 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/Main.gd" id="1_main"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
+sky_top_color = Color(0.24, 0.56, 0.90, 1)
+sky_horizon_color = Color(0.58, 0.80, 0.98, 1)
+ground_bottom_color = Color(0.11, 0.36, 0.68, 1)
+ground_horizon_color = Color(0.42, 0.72, 0.94, 1)
+sun_angle_max = 18.0
+
+[sub_resource type="Sky" id="Sky_bright"]
+sky_material = SubResource("ProceduralSkyMaterial_sky")
+
+[sub_resource type="Environment" id="Environment_daylight"]
+background_mode = 2
+sky = SubResource("Sky_bright")
+ambient_light_source = 2
+ambient_light_color = Color(0.82, 0.90, 1.0, 1)
+ambient_light_energy = 0.52
+tonemap_mode = 2
+tonemap_exposure = 0.96
+glow_enabled = true
+glow_intensity = 0.35
+glow_strength = 0.65
+glow_bloom = 0.05
+glow_blend_mode = 1
+fog_enabled = true
+fog_mode = 1
+fog_light_color = Color(0.56, 0.79, 0.98, 1)
+fog_density = 1.0
+fog_depth_begin = 95.0
+fog_depth_end = 210.0
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_daylight")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 14, 28, 14)
+light_color = Color(1, 0.97, 0.9, 1)
+light_energy = 1.45
+shadow_enabled = true
+shadow_bias = 0.04
+directional_shadow_max_distance = 110.0
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.906308, 0.422618, 0, -0.422618, 0.906308, 0, 8.8, 10.6)
+fov = 55.0
+far = 220.0
+
+[node name="WorldRoot" type="Node3D" parent="."]
+
+[node name="SquadRoot" type="Node3D" parent="."]
+
+[node name="BulletsRoot" type="Node3D" parent="."]
+
+[node name="VfxRoot" type="Node3D" parent="."]
+
+[node name="UI" type="CanvasLayer" parent="."]

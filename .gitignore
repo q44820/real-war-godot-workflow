@@ -1,0 +1,10 @@
+# Godot 4 缓存与临时文件
+.godot/
+*.import
+*.translation
+export_presets.cfg
+
+# 临时截图与系统文件
+*.log
+.DS_Store
+Thumbs.db
