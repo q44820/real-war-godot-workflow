@@ -90,6 +90,16 @@ def add_sphere(name, radius, loc, scale=(1, 1, 1), segs=16, mat=None):
     return obj
 
 
+def add_cone(name, radius, depth, loc, rot=(0, 0, 0), verts=14, mat=None):
+    bpy.ops.mesh.primitive_cone_add(vertices=verts, radius1=radius, radius2=0.0, depth=depth, location=loc, rotation=rot)
+    obj = bpy.context.active_object
+    obj.name = name
+    shade_smooth_safe(obj)
+    if mat:
+        assign_mat(obj, mat)
+    return obj
+
+
 def export_glb(filename):
     path = os.path.join(OUT_DIR, filename)
     bpy.ops.export_scene.gltf(
@@ -441,6 +451,68 @@ def build_enemy_spitter():
     export_glb("enemy_spitter.glb")
 
 
+def build_enemy_runner():
+    """极速刺客魔犬（低趴高速冲锋 + 左右蛇形走位，脆皮爽快割草！）"""
+    clear_scene()
+    m_body = make_mat("RunBody", (0.58, 0.10, 0.34), roughness=0.4)
+    m_spike = make_mat("RunSpike", (1.0, 0.24, 0.56), emit=(0.95, 0.20, 0.50), emit_strength=1.4)
+    m_eye = make_mat("RunEye", (1.0, 0.92, 0.16), emit=(1.0, 0.90, 0.15), emit_strength=2.8)
+    m_claw = make_mat("RunClaw", (0.12, 0.10, 0.16), roughness=0.45)
+
+    # 低趴四足流线躯干（朝向 -Y 玩家方向）
+    add_box("Body", (0.48, 0.88, 0.36), (0, 0.05, 0.52), mat=m_body, bevel=0.06)
+    add_box("Leg_FL", (0.14, 0.16, 0.44), (-0.22, -0.30, 0.22), mat=m_claw, bevel=0.03)
+    add_box("Leg_FR", (0.14, 0.16, 0.44), (0.22, -0.30, 0.22), mat=m_claw, bevel=0.03)
+    add_box("Leg_BL", (0.16, 0.18, 0.46), (-0.22, 0.34, 0.23), mat=m_claw, bevel=0.03)
+    add_box("Leg_BR", (0.16, 0.18, 0.46), (0.22, 0.34, 0.23), mat=m_claw, bevel=0.03)
+    add_sphere("Head", 0.26, (0, -0.48, 0.70), scale=(1.0, 1.25, 0.85), mat=m_body)
+    add_sphere("Eye_L", 0.07, (-0.11, -0.72, 0.74), mat=m_eye)
+    add_sphere("Eye_R", 0.07, (0.11, -0.72, 0.74), mat=m_eye)
+    for k in range(3):
+        add_cone(f"Spike_{k}", 0.10, 0.32, (0, -0.15 + k * 0.26, 0.84), mat=m_spike)
+    export_glb("enemy_runner.glb")
+
+
+def build_enemy_summoner():
+    """暗影法杖祭司（远程悬浮兜帽法师，周期召唤红衣小兵，优先点杀目标！）"""
+    clear_scene()
+    m_robe = make_mat("SumRobe", (0.22, 0.10, 0.42), roughness=0.55)
+    m_trim = make_mat("SumTrim", (0.72, 0.26, 0.96), roughness=0.35)
+    m_orb = make_mat("SumOrb", (0.20, 0.96, 1.0), emit=(0.18, 0.92, 1.0), emit_strength=3.0)
+    m_staff = make_mat("SumStaff", (0.26, 0.20, 0.18), roughness=0.5)
+
+    add_cone("Robe", 0.48, 1.38, (0, 0, 0.72), mat=m_robe)
+    add_box("Shoulders", (0.74, 0.34, 0.24), (0, 0, 1.28), mat=m_trim, bevel=0.05)
+    add_sphere("Hood", 0.32, (0, -0.02, 1.62), mat=m_robe)
+    add_sphere("Eye_L", 0.06, (-0.10, -0.28, 1.62), mat=m_orb)
+    add_sphere("Eye_R", 0.06, (0.10, -0.28, 1.62), mat=m_orb)
+    add_cyl("Staff", 0.05, 1.85, (0.48, -0.18, 1.05), mat=m_staff)
+    add_sphere("Crystal", 0.22, (0.48, -0.18, 2.05), mat=m_orb)
+    export_glb("enemy_summoner.glb")
+
+
+def build_enemy_juggernaut():
+    """钢铁巨锤狂战士（宽肩重甲精英小Boss，手提战锤，击杀爆大堆金币与高额空袭充能！）"""
+    clear_scene()
+    m_steel = make_mat("JugSteel", (0.30, 0.34, 0.42), metallic=0.65, roughness=0.35)
+    m_red = make_mat("JugRed", (0.86, 0.16, 0.18), roughness=0.4)
+    m_visor = make_mat("JugVisor", (1.0, 0.22, 0.12), emit=(1.0, 0.20, 0.10), emit_strength=3.0)
+    m_gold = make_mat("JugGold", (0.95, 0.74, 0.18), metallic=0.75, roughness=0.3)
+
+    add_box("Leg_L", (0.32, 0.34, 0.68), (-0.28, 0, 0.34), mat=m_steel, bevel=0.04)
+    add_box("Leg_R", (0.32, 0.34, 0.68), (0.28, 0, 0.34), mat=m_steel, bevel=0.04)
+    add_box("Chest", (1.02, 0.66, 0.92), (0, 0, 1.12), mat=m_steel, bevel=0.07)
+    add_box("ChestPlate", (0.72, 0.16, 0.56), (0, -0.34, 1.18), mat=m_red, bevel=0.04)
+    add_sphere("Pauldron_L", 0.38, (-0.68, 0, 1.48), mat=m_red)
+    add_sphere("Pauldron_R", 0.38, (0.68, 0, 1.48), mat=m_red)
+    add_box("Helmet", (0.48, 0.48, 0.48), (0, -0.02, 1.82), mat=m_steel, bevel=0.06)
+    add_box("Visor", (0.36, 0.10, 0.12), (0, -0.25, 1.84), mat=m_visor, bevel=0.02)
+    # 巨型战锤
+    add_cyl("HammerShaft", 0.06, 1.6, (0.74, -0.38, 1.05), rot=(0.35, 0, 0), mat=m_steel)
+    add_box("HammerHead", (0.36, 0.72, 0.44), (0.74, -0.68, 1.72), mat=m_gold, bevel=0.05)
+    export_glb("enemy_juggernaut.glb")
+
+
 if __name__ == "__main__":
     build_soldier("soldier_blue.glb", golden=False)
     build_soldier("soldier_gold.glb", golden=True)
@@ -456,4 +528,7 @@ if __name__ == "__main__":
     build_boss_eye()
     build_enemy_bomber()
     build_enemy_spitter()
-    print("ALL 14 BLENDER CARTOON GLB MODELS GENERATED SUCCESSFULLY!")
+    build_enemy_runner()
+    build_enemy_summoner()
+    build_enemy_juggernaut()
+    print("ALL 17 BLENDER CARTOON GLB MODELS GENERATED SUCCESSFULLY!")

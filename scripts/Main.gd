@@ -79,13 +79,16 @@ var ocean_shader: Shader = preload("res://shaders/ocean_water.gdshader")
 var outline_mat: ShaderMaterial
 var flash_white_mat: StandardMaterial3D
 
-# 14 套 Blender 精雕卡通 .glb 模型
+# 17 套 Blender 精雕卡通 .glb 模型
 var scn_soldier_blue: PackedScene
 var scn_soldier_gold: PackedScene
 var scn_enemy_red: PackedScene
 var scn_enemy_heavy: PackedScene
 var scn_enemy_bomber: PackedScene
 var scn_enemy_spitter: PackedScene
+var scn_enemy_runner: PackedScene
+var scn_enemy_summoner: PackedScene
+var scn_enemy_juggernaut: PackedScene
 var scn_tire_stack: PackedScene
 var scn_gold_coin: PackedScene
 var scn_gatling: PackedScene
@@ -94,6 +97,13 @@ var scn_boss_eye: PackedScene
 var scn_tank_ally: PackedScene
 var scn_saw_blade: PackedScene
 var scn_barrel: PackedScene
+
+# 5 套自绘高清矢量卡通 UI 图标
+var tex_icon_firerate: Texture2D
+var tex_icon_damage: Texture2D
+var tex_icon_revenue: Texture2D
+var tex_icon_coin: Texture2D
+var tex_icon_gem: Texture2D
 
 # 10 套真实音效资源 + 多通道播放器池
 var sfx_streams: Dictionary = {}
@@ -328,6 +338,9 @@ func load_blender_models() -> void:
 	scn_enemy_heavy = load("res://assets/models/enemy_heavy.glb")
 	scn_enemy_bomber = load("res://assets/models/enemy_bomber.glb")
 	scn_enemy_spitter = load("res://assets/models/enemy_spitter.glb")
+	scn_enemy_runner = load("res://assets/models/enemy_runner.glb")
+	scn_enemy_summoner = load("res://assets/models/enemy_summoner.glb")
+	scn_enemy_juggernaut = load("res://assets/models/enemy_juggernaut.glb")
 	scn_tire_stack = load("res://assets/models/tire_stack.glb")
 	scn_gold_coin = load("res://assets/models/gold_coin.glb")
 	scn_gatling = load("res://assets/models/weapon_gatling.glb")
@@ -336,6 +349,12 @@ func load_blender_models() -> void:
 	scn_tank_ally = load("res://assets/models/tank_ally.glb")
 	scn_saw_blade = load("res://assets/models/saw_blade.glb")
 	scn_barrel = load("res://assets/models/explosive_barrel.glb")
+
+	tex_icon_firerate = load("res://assets/ui/icon_firerate.png")
+	tex_icon_damage = load("res://assets/ui/icon_damage.png")
+	tex_icon_revenue = load("res://assets/ui/icon_revenue.png")
+	tex_icon_coin = load("res://assets/ui/icon_coin.png")
+	tex_icon_gem = load("res://assets/ui/icon_gem.png")
 
 
 func apply_toon_and_outline(root: Node) -> Array:
@@ -460,10 +479,11 @@ func build_ui() -> void:
 	lbl_coins = _outline_lbl("308", 24, Color(1, 1, 1), 6)
 	lbl_coins.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	coin_pill.add_child(lbl_coins)
-	var coin_icon = PanelContainer.new()
-	coin_icon.custom_minimum_size = Vector2(46, 46)
-	coin_icon.add_theme_stylebox_override("panel", _cartoon_box(Color(0.98, 0.80, 0.14), Color(0.05, 0.06, 0.08), 23, 3, 3, 0, 0))
-	coin_icon.add_child(_outline_lbl("🪙", 22, Color(1, 1, 1), 3))
+	var coin_icon = TextureRect.new()
+	coin_icon.texture = tex_icon_coin
+	coin_icon.custom_minimum_size = Vector2(48, 48)
+	coin_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	coin_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	coin_row.add_child(coin_pill)
 	coin_row.add_child(coin_icon)
 	curr_col.add_child(coin_row)
@@ -484,10 +504,11 @@ func build_ui() -> void:
 	lbl_gems = _outline_lbl("1", 23, Color(1, 1, 1), 6)
 	lbl_gems.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	gem_pill.add_child(lbl_gems)
-	var gem_icon = PanelContainer.new()
-	gem_icon.custom_minimum_size = Vector2(44, 44)
-	gem_icon.add_theme_stylebox_override("panel", _cartoon_box(Color(0.18, 0.74, 0.98), Color(0.05, 0.06, 0.08), 12, 3, 3, 0, 0))
-	gem_icon.add_child(_outline_lbl("💎", 20, Color(1, 1, 1), 3))
+	var gem_icon = TextureRect.new()
+	gem_icon.texture = tex_icon_gem
+	gem_icon.custom_minimum_size = Vector2(46, 46)
+	gem_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	gem_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	gem_row.add_child(btn_add_gem)
 	gem_row.add_child(gem_pill)
 	gem_row.add_child(gem_icon)
@@ -615,20 +636,20 @@ func build_ui() -> void:
 	btn_watch_ad.pressed.connect(_on_ad_coins_pressed)
 	ui_home.add_child(btn_watch_ad)
 
-	# ── 7. 底部居中：3 张 1:1 垂直升级卡（射速 / 伤害 / 收益，带 5 格进度点与右上角等级徽章） ──
+	# ── 7. 底部居中：3 张商业精绘垂直升级卡（射速 / 伤害 / 收益，等高对齐 + 自绘高清图标 + 5 格进度点） ──
 	var cards_row = HBoxContainer.new()
 	cards_row.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	cards_row.offset_left = -225
-	cards_row.offset_right = 225
-	cards_row.offset_top = -182
+	cards_row.offset_left = -238
+	cards_row.offset_right = 238
+	cards_row.offset_top = -194
 	cards_row.offset_bottom = -14
 	cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	cards_row.add_theme_constant_override("separation", 18)
 	ui_home.add_child(cards_row)
 
-	cards_row.add_child(_build_upgrade_card("rate_lv", "射速", "⚡⚡⚡", Color(0.20, 0.42, 0.28), Color(0.46, 0.66, 0.46), Color(0.32, 0.88, 0.36), Color(0.38, 0.62, 0.38)))
-	cards_row.add_child(_build_upgrade_card("dmg_lv", "伤害", "🔫", Color(0.68, 0.20, 0.24), Color(0.32, 0.50, 0.68), Color(0.18, 0.72, 1.0), Color(0.14, 0.62, 0.94)))
-	cards_row.add_child(_build_upgrade_card("rev_lv", "收益", "🪙", Color(0.78, 0.56, 0.12), Color(0.92, 0.72, 0.18), Color(1.0, 0.90, 0.20), Color(0.94, 0.80, 0.16)))
+	cards_row.add_child(_build_upgrade_card("rate_lv", "射速", tex_icon_firerate, Color(0.17, 0.40, 0.25), Color(0.45, 0.67, 0.45), Color(0.32, 0.92, 0.38), Color(0.30, 0.62, 0.34)))
+	cards_row.add_child(_build_upgrade_card("dmg_lv", "伤害", tex_icon_damage, Color(0.68, 0.18, 0.22), Color(0.31, 0.50, 0.69), Color(0.18, 0.76, 1.0), Color(0.12, 0.60, 0.94)))
+	cards_row.add_child(_build_upgrade_card("rev_lv", "收益", tex_icon_revenue, Color(0.76, 0.52, 0.10), Color(0.92, 0.72, 0.16), Color(1.0, 0.92, 0.22), Color(0.95, 0.78, 0.12)))
 
 	# ── 8. 底部右侧：每日奖励卡片 ──
 	var daily_card = PanelContainer.new()
@@ -906,74 +927,146 @@ func build_ui() -> void:
 	update_home_ui()
 
 
-func _build_upgrade_card(key: String, title: String, icon_txt: String, head_col: Color, body_col: Color, pip_col: Color, btn_col: Color) -> Control:
+func _build_upgrade_card(key: String, title: String, icon_tex: Texture2D, head_col: Color, body_col: Color, pip_col: Color, btn_col: Color) -> Control:
 	var wrap = Control.new()
-	wrap.custom_minimum_size = Vector2(138, 168)
+	wrap.custom_minimum_size = Vector2(146, 180)
 
+	# 整体粗黑描边卡片外框（三张卡严格等高 166px，彻底杜绝参差不齐）
 	var frame = PanelContainer.new()
-	frame.position = Vector2(0, 10)
-	frame.size = Vector2(134, 156)
-	frame.add_theme_stylebox_override("panel", _cartoon_box(body_col, Color(0.05, 0.06, 0.08), 10, 3, 4, 0, 0))
+	frame.position = Vector2(0, 12)
+	frame.size = Vector2(142, 166)
+	frame.add_theme_stylebox_override("panel", _cartoon_box(Color(0.06, 0.07, 0.09), Color(0.05, 0.06, 0.08), 12, 3, 5, 0, 0))
 	wrap.add_child(frame)
 
 	var vb = VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 0)
 	frame.add_child(vb)
 
-	# 顶部色块标题栏
+	# 1. 顶部色块标题栏（带顶部亮光边缘）
 	var head = PanelContainer.new()
-	head.custom_minimum_size = Vector2(0, 30)
-	head.add_theme_stylebox_override("panel", _cartoon_box(head_col, Color(0.05, 0.06, 0.08), 6, 0, 0, 4, 2))
-	head.add_child(_outline_lbl(title, 14, Color(1, 1, 1), 4))
+	head.custom_minimum_size = Vector2(0, 32)
+	var h_sb = StyleBoxFlat.new()
+	h_sb.bg_color = head_col
+	h_sb.corner_radius_top_left = 9
+	h_sb.corner_radius_top_right = 9
+	h_sb.border_width_top = 2
+	h_sb.border_color = head_col.lightened(0.28)
+	h_sb.border_width_bottom = 2
+	head.add_theme_stylebox_override("panel", h_sb)
+	head.add_child(_outline_lbl(title, 16, Color(1, 1, 1), 5))
 	vb.add_child(head)
 
-	# 中央图标 + 额外数值标签
-	var mid = VBoxContainer.new()
-	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	mid.alignment = BoxContainer.ALIGNMENT_CENTER
-	mid.add_theme_constant_override("separation", 0)
-	mid.add_child(_outline_lbl(icon_txt, 32, Color(1, 1, 1), 4))
-	var sub_val = _outline_lbl("", 15, Color(1, 1, 1), 4)
-	sub_val.visible = (key == "rev_lv")
-	mid.add_child(sub_val)
-	vb.add_child(mid)
+	# 2. 中央自绘高清图标展示区（固定 70px 高度 + 内部高光框）
+	var mid_panel = Panel.new()
+	mid_panel.custom_minimum_size = Vector2(0, 70)
+	var m_sb = StyleBoxFlat.new()
+	m_sb.bg_color = body_col
+	m_sb.border_width_top = 2
+	m_sb.border_width_bottom = 2
+	m_sb.border_color = Color(0.06, 0.07, 0.09)
+	mid_panel.add_theme_stylebox_override("panel", m_sb)
 
-	# 5 格方块进度点（完全对齐参考图！）
+	# 顶部高光柔光条
+	var sheen = ColorRect.new()
+	sheen.position = Vector2(4, 3)
+	sheen.size = Vector2(128, 12)
+	sheen.color = Color(1, 1, 1, 0.16)
+	mid_panel.add_child(sheen)
+
+	var icon_rect = TextureRect.new()
+	icon_rect.texture = icon_tex
+	icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	if key == "rev_lv":
+		icon_rect.position = Vector2(36, 3)
+		icon_rect.size = Vector2(64, 52)
+	else:
+		icon_rect.position = Vector2(28, 4)
+		icon_rect.size = Vector2(80, 62)
+	mid_panel.add_child(icon_rect)
+
+	# 收益倍率浮层角标（叠在图标区底部，绝不撑高卡片！）
+	var sub_val = _outline_lbl("x1.0", 14, Color(1.0, 0.98, 0.85), 5)
+	sub_val.position = Vector2(0, 48)
+	sub_val.size = Vector2(136, 20)
+	sub_val.visible = (key == "rev_lv")
+	mid_panel.add_child(sub_val)
+	vb.add_child(mid_panel)
+
+	# 3. 5 格方块进度点（带立体槽位）
 	var pip_bar = PanelContainer.new()
 	pip_bar.custom_minimum_size = Vector2(0, 20)
-	pip_bar.add_theme_stylebox_override("panel", _cartoon_box(Color(0.08, 0.10, 0.12), Color(0.04, 0.05, 0.07), 0, 2, 0, 4, 3))
+	pip_bar.add_theme_stylebox_override("panel", _cartoon_box(Color(0.08, 0.10, 0.13), Color(0.05, 0.06, 0.08), 0, 1, 0, 5, 3))
 	var pip_row = HBoxContainer.new()
 	pip_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	pip_row.add_theme_constant_override("separation", 4)
 	var pips: Array = []
 	for i in range(5):
 		var p = Panel.new()
-		p.custom_minimum_size = Vector2(20, 12)
+		p.custom_minimum_size = Vector2(21, 12)
 		p.add_theme_stylebox_override("panel", _cartoon_box(pip_col, Color(0.05, 0.06, 0.08), 3, 1, 0, 0, 0))
 		pip_row.add_child(p)
 		pips.append(p)
 	pip_bar.add_child(pip_row)
 	vb.add_child(pip_bar)
 
-	# 底部 UPGRADE 按钮
+	# 4. 底部立体 3D 升级按钮（带自绘小金币图标 + 价格）
 	var btn = Button.new()
-	btn.custom_minimum_size = Vector2(0, 42)
-	btn.add_theme_font_size_override("font_size", 13)
-	_style_btn(btn, btn_col, 6, 0, 0)
+	btn.custom_minimum_size = Vector2(0, 44)
+	var b_norm = StyleBoxFlat.new()
+	b_norm.bg_color = btn_col
+	b_norm.corner_radius_bottom_left = 9
+	b_norm.corner_radius_bottom_right = 9
+	b_norm.border_width_top = 2
+	b_norm.border_width_bottom = 4
+	b_norm.border_color = btn_col.darkened(0.28)
+	var b_hov = b_norm.duplicate()
+	b_hov.bg_color = btn_col.lightened(0.12)
+	var b_dis = b_norm.duplicate()
+	b_dis.bg_color = Color(0.32, 0.35, 0.40)
+	b_dis.border_color = Color(0.20, 0.22, 0.26)
+	btn.add_theme_stylebox_override("normal", b_norm)
+	btn.add_theme_stylebox_override("hover", b_hov)
+	btn.add_theme_stylebox_override("pressed", b_norm)
+	btn.add_theme_stylebox_override("disabled", b_dis)
 	btn.pressed.connect(func(): buy_upgrade(key))
+
+	var btn_vb = VBoxContainer.new()
+	btn_vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn_vb.add_theme_constant_override("separation", -2)
+	btn_vb.add_child(_outline_lbl("升级", 14, Color(1, 1, 1), 4))
+	var price_row = HBoxContainer.new()
+	price_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	price_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	price_row.add_theme_constant_override("separation", 4)
+	var mini_coin = TextureRect.new()
+	mini_coin.texture = tex_icon_coin
+	mini_coin.custom_minimum_size = Vector2(18, 18)
+	mini_coin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	mini_coin.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	mini_coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var price_lbl = _outline_lbl("80", 14, Color(1.0, 0.96, 0.72), 4)
+	price_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	price_row.add_child(mini_coin)
+	price_row.add_child(price_lbl)
+	btn_vb.add_child(price_row)
+	btn.add_child(btn_vb)
 	vb.add_child(btn)
 
-	# 右上角圆形等级徽章
+	# 5. 右上角圆形白底黑描边等级徽章
 	var lv_badge = PanelContainer.new()
-	lv_badge.position = Vector2(106, 0)
-	lv_badge.size = Vector2(32, 32)
-	lv_badge.add_theme_stylebox_override("panel", _cartoon_box(Color(0.96, 0.97, 0.99), Color(0.05, 0.06, 0.08), 16, 3, 2, 0, 0))
-	var lv_lbl = _outline_lbl("1", 15, Color(1, 1, 1), 4)
+	lv_badge.position = Vector2(110, 0)
+	lv_badge.size = Vector2(34, 34)
+	lv_badge.add_theme_stylebox_override("panel", _cartoon_box(Color(0.98, 0.99, 1.0), Color(0.05, 0.06, 0.08), 17, 3, 2, 0, 0))
+	var lv_lbl = _outline_lbl("1", 16, Color(1, 1, 1), 5)
 	lv_badge.add_child(lv_lbl)
 	wrap.add_child(lv_badge)
 
 	upg_cards[key] = {
 		"btn": btn,
+		"price_lbl": price_lbl,
 		"lv_lbl": lv_lbl,
 		"sub_val": sub_val,
 		"pips": pips,
@@ -1066,7 +1159,7 @@ func update_home_ui() -> void:
 		var lv: int = save_data[k]
 		var cost = get_upg_cost(k)
 		card["lv_lbl"].text = str(lv)
-		card["btn"].text = "升级\n🪙 %d" % cost
+		card["price_lbl"].text = str(cost)
 		card["btn"].disabled = save_data["coins"] < cost
 		if k == "rev_lv":
 			card["sub_val"].text = "x%.1f" % (1.0 + (lv - 1) * 0.2)
@@ -1138,8 +1231,9 @@ func prepare_stage() -> void:
 	apply_biome_sky()
 
 	stage_length = 245.0 + minf(120.0, (save_data["stage"] - 1) * 20.0)
-	var rank_mult = 1.65 if ranked_mode else 1.0
-	var diff = (1.0 + (save_data["stage"] - 1) * 0.36) * rank_mult
+	var rank_mult = 1.50 if ranked_mode else 1.0
+	# 难度整体降低一半，爽快割草与适度策略并存
+	var diff = (0.50 + (save_data["stage"] - 1) * 0.18) * rank_mult
 
 	# 1. 跑道主路面
 	var deck = MeshInstance3D.new()
@@ -1165,9 +1259,9 @@ func prepare_stage() -> void:
 		var ez = -13.5 - float(i) * 1.45
 		spawn_enemy(ex, ez, int(round(36.0 * diff)), "red")
 
-	# 开门第一道紧绷红蓝选择门
-	spawn_math_gate(-2.6, -28.0, "add", -8, false)
-	spawn_math_gate(2.6, -28.0, "add", 4, false)
+	# 开门第一道温和红蓝选择门（难度减半）
+	spawn_math_gate(-2.6, -28.0, "add", -4, false)
+	spawn_math_gate(2.6, -28.0, "add", 5, false)
 
 	var z := -50.0
 	var step := 1
@@ -1176,30 +1270,32 @@ func prepare_stage() -> void:
 	while z > -stage_length + 34.0:
 		var pattern = step % 4
 		if pattern == 1:
-			# 猩红敌潮 + 橙色自爆怪(Bomber) + 绿色远程毒液怪(Spitter) + 重装盾兵 + 爆炸油桶 + 高血量轮胎墙
+			# 7 种怪物丰富混编：红衣兵 / 极速魔犬 / 橙色自爆怪 / 绿色毒液怪 / 暗影召唤师 / 紫色重装盾兵 / 钢铁巨锤狂战士
 			var side = -1.7 if (step % 2 == 1) else 1.7
-			var count = mini(14, 7 + step + save_data["stage"])
+			var count = mini(12, 6 + step + save_data["stage"])
 			for i in range(count):
 				var ex = clamp(side + randf_range(-2.4, 2.4), -LANE_LIMIT, LANE_LIMIT)
 				var ez = z + randf_range(-4.5, 4.0)
 				var etype = "red"
 				if i == 0:
-					etype = "bomber"
+					etype = "bomber" if (step % 2 == 1) else "juggernaut"
 				elif i == 1:
-					etype = "spitter"
-				elif i == 2 and step >= 2:
+					etype = "spitter" if (step % 2 == 1) else "summoner"
+				elif i == 2 or i == 3:
+					etype = "runner"
+				elif i == 4 and step >= 2:
 					etype = "heavy"
-				var base_hp = 145.0 if etype == "heavy" else (62.0 if etype == "bomber" else (58.0 if etype == "spitter" else 38.0))
-				spawn_enemy(ex, ez, int(round(base_hp * diff)), etype)
-			spawn_barrel_obstacle(side * 0.85, z + 5.2, int(round(32.0 * diff)))
-			spawn_tire_obstacle(-side * 1.15, z - 1.2, int(round((220.0 + step * 75.0) * diff)))
+				var base_hp = 175.0 if etype == "juggernaut" else (120.0 if etype == "heavy" else (60.0 if etype in ["bomber", "spitter", "summoner"] else (26.0 if etype == "runner" else 34.0)))
+				spawn_enemy(ex, ez, maxi(10, int(round(base_hp * diff))), etype)
+			spawn_barrel_obstacle(side * 0.85, z + 5.2, maxi(12, int(round(28.0 * diff))))
+			spawn_tire_obstacle(-side * 1.15, z - 1.2, maxi(45, int(round((180.0 + step * 60.0) * diff))))
 		elif pattern == 2:
-			# 高压红蓝数学门（高额负值逼迫精准射门翻蓝或走位）
-			var moving = step >= 3
+			# 红蓝数学门（减员惩罚减半，更容易打爆翻蓝！）
+			var moving = step >= 4
 			var good_types = ["add", "mul", "rate", "dmg"]
 			var gt = good_types[randi() % good_types.size()]
-			var gv = 2 if gt == "mul" else (randi_range(5, 11) if gt == "add" else randi_range(18, 30))
-			var bv = -randi_range(10, 22)
+			var gv = 2 if gt == "mul" else (randi_range(6, 12) if gt == "add" else randi_range(20, 32))
+			var bv = -randi_range(5, 11)
 			if randf() < 0.5:
 				spawn_math_gate(-2.6, z, "add", bv, moving)
 				spawn_math_gate(2.6, z, gt, gv, moving)
@@ -1207,31 +1303,32 @@ func prepare_stage() -> void:
 				spawn_math_gate(-2.6, z, gt, gv, moving)
 				spawn_math_gate(2.6, z, "add", bv, moving)
 		elif pattern == 3:
-			# 旋转金属大锯片 + 远程毒液狙击 + 玻璃武器箱 / 重装坦克箱
-			spawn_saw_trap(z + 3.8, 3.6 if (step % 2 == 1) else -3.6)
-			spawn_enemy(2.6 if (step % 2 == 1) else -2.6, z - 6.5, int(round(65.0 * diff)), "spitter")
+			# 旋转金属大锯片 + 远程召唤师/毒液狙击 + 玻璃武器箱 / 重装坦克箱
+			spawn_saw_trap(z + 3.8, 3.0 if (step % 2 == 1) else -3.0)
+			var sniper_type = "summoner" if (step % 2 == 1) else "spitter"
+			spawn_enemy(2.6 if (step % 2 == 1) else -2.6, z - 6.5, maxi(18, int(round(62.0 * diff))), sniper_type)
 			if not tank_box_spawned and step >= 3 and save_data["gear_tank"] == 0:
-				spawn_weapon_box(2.0, z - 4.0, 99, int(round(240.0 * diff)))
+				spawn_weapon_box(2.0, z - 4.0, 99, maxi(60, int(round(200.0 * diff))))
 				tank_box_spawned = true
 			elif next_tier <= 2:
-				spawn_weapon_box(-2.0, z - 4.0, next_tier, int(round((170.0 + next_tier * 115.0) * diff)))
+				spawn_weapon_box(-2.0, z - 4.0, next_tier, maxi(50, int(round((150.0 + next_tier * 95.0) * diff))))
 				next_tier += 1
 			else:
-				spawn_tire_obstacle(0.0, z - 4.5, int(round((300.0 + step * 65.0) * diff)))
+				spawn_tire_obstacle(0.0, z - 4.5, maxi(70, int(round((240.0 + step * 55.0) * diff))))
 		else:
-			# 金色神秘盲盒门 (?) + 自爆/重装混合伏击波
+			# 金色神秘盲盒门 (?) + 多兵种精锐混编小队
 			spawn_math_gate(-2.6, z, "mystery", 1, false)
-			spawn_math_gate(2.6, z, "add", randi_range(4, 9), false)
+			spawn_math_gate(2.6, z, "add", randi_range(5, 10), false)
 			for i in range(7):
-				var et = "bomber" if i == 0 else ("heavy" if i == 1 else ("spitter" if i == 2 else "red"))
-				var bhp = 150.0 if et == "heavy" else (65.0 if et != "red" else 42.0)
-				spawn_enemy(randf_range(-3.6, 3.6), z - 9.0 + randf_range(-2.5, 2.5), int(round(bhp * diff)), et)
+				var et = "juggernaut" if i == 0 else ("summoner" if i == 1 else ("bomber" if i == 2 else ("runner" if i <= 4 else "red")))
+				var bhp = 175.0 if et == "juggernaut" else (62.0 if et in ["summoner", "bomber"] else (26.0 if et == "runner" else 36.0))
+				spawn_enemy(randf_range(-3.6, 3.6), z - 9.0 + randf_range(-2.5, 2.5), maxi(10, int(round(bhp * diff))), et)
 
 		z -= 25.0
 		step += 1
 
-	# 4. 关底高血量双形态 Boss
-	spawn_enemy(0.0, -stage_length, int(round(2450.0 * diff)), "boss")
+	# 4. 关底双形态 Boss（血量减半，爽快轰杀）
+	spawn_enemy(0.0, -stage_length, maxi(600, int(round(2300.0 * diff))), "boss")
 
 	# 5. 初始化小队与永久装备加成
 	squad_x = 0.0
@@ -1507,6 +1604,9 @@ func spawn_enemy(ex: float, ez: float, hp: int, etype: String) -> void:
 		"heavy": scn = scn_enemy_heavy
 		"bomber": scn = scn_enemy_bomber
 		"spitter": scn = scn_enemy_spitter
+		"runner": scn = scn_enemy_runner
+		"summoner": scn = scn_enemy_summoner
+		"juggernaut": scn = scn_enemy_juggernaut
 		_: scn = scn_enemy_red
 
 	var inst = scn.instantiate()
@@ -1514,12 +1614,13 @@ func spawn_enemy(ex: float, ez: float, hp: int, etype: String) -> void:
 	world_root.add_child(inst)
 	var mats = apply_toon_and_outline(inst)
 
-	var spd = 2.4 if etype == "boss" else (3.0 if etype == "heavy" else (4.9 if etype == "bomber" else (3.1 if etype == "spitter" else 4.3)))
+	var spd = 2.1 if etype == "boss" else (2.4 if etype == "juggernaut" else (2.7 if etype == "heavy" else (4.2 if etype == "bomber" else (5.4 if etype == "runner" else (2.6 if etype in ["spitter", "summoner"] else 3.6)))))
 	var e = {
 		"node": inst, "x": ex, "z": ez, "hp": hp, "max_hp": hp,
 		"speed": spd, "etype": etype,
-		"is_boss": etype == "boss", "is_heavy": etype == "heavy",
-		"spit_cd": randf_range(0.8, 1.8),
+		"is_boss": etype == "boss", "is_heavy": (etype == "heavy" or etype == "juggernaut"),
+		"spit_cd": randf_range(1.2, 2.2),
+		"summon_cd": randf_range(2.2, 3.4),
 		"mats": mats, "flash": 0.0, "phase": randf() * TAU,
 	}
 	enemies.append(e)
@@ -1989,7 +2090,7 @@ func damage_enemy(e: Dictionary, dmg: float) -> void:
 					damage_enemy(sub, aoed)
 
 		var rev = (1.0 + (save_data["rev_lv"] - 1) * 0.2) * (2.0 if ranked_mode else 1.0)
-		var base_c = 180.0 if e["is_boss"] else (20.0 if e["is_heavy"] else (12.0 if e["etype"] != "red" else 6.0))
+		var base_c = 180.0 if e["is_boss"] else (32.0 if e["etype"] == "juggernaut" else (20.0 if e["is_heavy"] else (14.0 if e["etype"] != "red" else 7.0)))
 		run_coins += int(round(base_c * rev))
 		spawn_sparks(Vector3(e["x"], 1.1, e["z"]), Color(1.0, 0.3, 0.25), 26 if e["is_boss"] else 6)
 		if e["is_boss"]:
@@ -1998,7 +2099,12 @@ func damage_enemy(e: Dictionary, dmg: float) -> void:
 				spawn_3d_coin(e["x"] + randf_range(-2.5, 2.5), e["z"] + randf_range(-2.0, 2.0))
 			end_run(true)
 		else:
-			if e["is_heavy"] or e["etype"] == "bomber" or randf() < 0.35:
+			if e["etype"] == "juggernaut":
+				airstrike_charge = minf(100.0, airstrike_charge + 25.0)
+				spawn_float_3d(Vector3(e["x"], 2.6, e["z"]), "🔨 精英击破!", Color(1.0, 0.85, 0.2))
+				for k in range(5):
+					spawn_3d_coin(e["x"] + randf_range(-1.2, 1.2), e["z"] + randf_range(-1.0, 1.0))
+			elif e["is_heavy"] or e["etype"] in ["bomber", "summoner"] or randf() < 0.35:
 				for k in range(3 if e["is_heavy"] else 1):
 					spawn_3d_coin(e["x"] + randf_range(-0.8, 0.8), e["z"] + randf_range(-0.8, 0.8))
 		update_inrun_hud()
@@ -2115,14 +2221,25 @@ func update_enemies(dt: float) -> void:
 				# 远程毒液怪停在中距喷射酸液弹！
 				e["spit_cd"] -= dt
 				if e["spit_cd"] <= 0.0:
-					e["spit_cd"] = 1.65
+					e["spit_cd"] = 2.1
 					fire_enemy_acid(Vector3(e["x"], 1.2, e["z"] + 0.5), squad_x)
 				e["node"].position = Vector3(e["x"], absf(sin(time_acc * 7.0 + e["phase"])) * 0.08, e["z"])
+			elif e["etype"] == "summoner" and dist_z > 13.0 and dist_z < 28.0:
+				# 暗影祭司悬浮施法，周期召唤 2 名红衣小兵！
+				e["summon_cd"] -= dt
+				if e["summon_cd"] <= 0.0:
+					e["summon_cd"] = 3.6
+					spawn_sparks(Vector3(e["x"], 1.8, e["z"]), Color(0.2, 0.96, 1.0), 10)
+					spawn_float_3d(Vector3(e["x"], 2.6, e["z"]), "✨ 召唤!", Color(0.35, 0.96, 1.0))
+					for k in [-1.0, 1.0]:
+						spawn_enemy(clamp(e["x"] + k * 1.1, -LANE_LIMIT, LANE_LIMIT), e["z"] + 1.2, 16, "red")
+				e["node"].position = Vector3(e["x"], 0.25 + sin(time_acc * 5.0 + e["phase"]) * 0.14, e["z"])
 			else:
 				var dx = squad_x - e["x"]
 				var dz = squad_z - e["z"]
 				var len_d = maxf(0.01, sqrt(dx * dx + dz * dz))
-				e["x"] += (dx / len_d) * e["speed"] * dt
+				var zig = (sin(time_acc * 6.5 + e["phase"]) * 2.8) if e["etype"] == "runner" else 0.0
+				e["x"] = clamp(e["x"] + ((dx / len_d) * e["speed"] + zig) * dt, -LANE_LIMIT, LANE_LIMIT)
 				e["z"] += (dz / len_d) * e["speed"] * dt
 				var hop = absf(sin(time_acc * 11.0 + e["phase"])) * (0.32 if e["is_boss"] else 0.14)
 				e["node"].position = Vector3(e["x"], hop, e["z"])
@@ -2233,11 +2350,14 @@ func _handle_screenshot_capture() -> void:
 		attach_ally_tank()
 		sync_soldiers()
 		update_inrun_hud()
-		# 在前方生成自爆怪、毒液怪、重装盾兵与酸液弹，展示新怪物与局内极简 HUD
-		spawn_enemy(-1.8, -44.0, 80, "bomber")
-		spawn_enemy(2.0, -48.0, 75, "spitter")
-		spawn_enemy(0.0, -46.0, 160, "heavy")
-		fire_enemy_acid(Vector3(2.0, 1.2, -46.0), 0.2)
+		# 在前方展示全套新怪物阵容（钢铁巨锤狂战士 / 暗影召唤师 / 极速魔犬 / 橙色自爆怪 / 绿色毒液怪 + 酸液弹）
+		spawn_enemy(-2.4, -44.0, 50, "bomber")
+		spawn_enemy(2.4, -48.0, 48, "spitter")
+		spawn_enemy(-0.6, -49.0, 55, "summoner")
+		spawn_enemy(0.9, -45.5, 110, "juggernaut")
+		spawn_enemy(-1.6, -42.0, 22, "runner")
+		spawn_enemy(1.6, -42.5, 22, "runner")
+		fire_enemy_acid(Vector3(2.4, 1.2, -46.0), 0.2)
 		target_x = 0.6
 		capture_step = 2
 		capture_frames = 0
